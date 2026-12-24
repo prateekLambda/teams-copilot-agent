@@ -14,6 +14,7 @@ on:
       agents: { default: "" }
       only: { default: "" }
       class: { default: "" }
+      selection: { description: "suite and approval filter, JSON from the app", default: "" }
       comment_id: { default: "" }
       generate_total: { default: "" }
   push:
@@ -66,6 +67,7 @@ jobs:
           agents: ${{ inputs.agents }}
           only: ${{ inputs.only }}
           class: ${{ inputs.class }}
+          selection: ${{ inputs.selection }}
           comment-id: ${{ inputs.comment_id }}
           app-url: ${{ vars.ROOK_APP_URL }}
           fail-job: false

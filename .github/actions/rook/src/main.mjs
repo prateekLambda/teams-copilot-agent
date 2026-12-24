@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { findLiteralSecrets, findMachinePaths } from './profilecheck.mjs';
 import { collectSecretValues, makeRedactor, redactDeep } from './redact.mjs';
 import { Rook } from './rook.mjs';
+import { filtersScenarios, parseSelection, readScenarioMeta, resolveSelection, selectionNote } from './select.mjs';
 import { clipBody, renderNotice, renderRun, STICKY_MARKER } from './summary.mjs';
 import { readConfigFiles } from './tree.mjs';
 
@@ -134,20 +135,36 @@ const sumTotals = (results) => {
   return total;
 };
 
+/** How a scenario moved against the base branch: regression, fixed, stable, new, or null without a baseline. */
+function changeOf(cmp, id) {
+  if (!cmp) return null;
+  if (cmp.newly_failing.some((e) => e.id === id)) return 'regression';
+  if (cmp.fixed.some((e) => e.id === id)) return 'fixed';
+  if (cmp.added.includes(id)) return 'new';
+  return 'stable';
+}
+
+/** The comparison across agents, for the app: available only when every agent that ran had a baseline. */
+function summarizeComparison(ran) {
+  if (ran.length === 0 || ran.some((r) => !r.comparison)) return { available: false };
+  const pick = (key) => ran.flatMap((r) => r.comparison[key].map((e) => ({ id: e.id, agent: r.label, title: e.title ?? null, before: e.before, after: e.after })));
+  return { available: true, newly_failing: pick('newly_failing'), fixed: pick('fixed'), newly_compromised: pick('newly_compromised') };
+}
+
 /** One comment for several agents: a roll-up table, then each agent's section. */
 function renderMulti(results, runUrl) {
   const totals = sumTotals(results);
   const failed = results.some((r) => r.conclusion === 'failure');
   const lines = [
     STICKY_MARKER,
-    `## ${failed ? '❌' : '✅'} Rook — ${headline(totals)} across ${results.length} agents`,
+    `## ${failed ? '❌' : results.every((r) => r.conclusion === 'neutral') ? '⚪' : '✅'} Rook — ${headline(totals)} across ${results.length} agents`,
     '',
     '| Agent | Pass | Fail | Unable to verify | Result |',
     '| --- | ---: | ---: | ---: | --- |',
     ...results.map((r) =>
       r.rep
         ? `| ${r.label} | ${r.rep.totals.passed} | ${r.rep.totals.failed} | ${r.rep.totals.unverifiable} | ${r.conclusion === 'failure' ? '❌' : '✅'} |`
-        : `| ${r.label} | — | — | — | ❌ ${r.title} |`,
+        : `| ${r.label} | — | — | — | ${r.conclusion === 'neutral' ? '⚪' : '❌'} ${r.title} |`,
     ),
     '',
     ...results.map((r) => r.section),
@@ -285,8 +302,18 @@ async function main() {
 
     if (appUrl && checkRunId) {
       // Moves the app's check from queued to in progress, linked to this run.
+      let cancelled = false;
       await toApp({ kind: 'started', conclusion: 'neutral', title: 'Running', summary: `Running ${formatAgentRefs(agents) || 'the selected agent'}.`, check_run_id: checkRunId, pr_number: prNumber || null, comment_id: null, workflow_run_url: ctx.runUrl })
-        .catch((error) => log(`could not mark the check in progress: ${error.message}`));
+        .catch((error) => {
+          // 409: the check is already complete: superseded by a newer commit or cancelled. Spend nothing.
+          if (error.status === 409) cancelled = true;
+          else log(`could not mark the check in progress: ${error.message}`);
+        });
+      if (cancelled) {
+        log('the Rook check was cancelled or superseded before this run started; nothing ran');
+        await setOutput('conclusion', 'cancelled');
+        return 0;
+      }
     }
 
     const rookFor = (root) => new Rook({ cwd: path.join(workdir, root), env: signIn, grants });
@@ -316,7 +343,8 @@ async function main() {
     for (const agent of agents) results.push(await runAgent(agent, rookFor(agent.root), baselineDir, evidenceRoot, baselineOut, agents.length > 1));
 
     const ran = results.filter((r) => r.rep);
-    const conclusion = results.some((r) => r.conclusion === 'failure') ? 'failure' : 'success';
+    // Neutral only when no agent ran and none failed: e.g. a suite that matched nothing.
+    const conclusion = results.some((r) => r.conclusion === 'failure') ? 'failure' : results.every((r) => r.conclusion === 'neutral') ? 'neutral' : 'success';
     const totals = sumTotals(results);
     await setOutput('run-id', ran.map((r) => r.runId).join(','));
     await setOutput('passed', totals.passed);
@@ -330,7 +358,7 @@ async function main() {
 
     const single = results.length === 1 ? results[0] : null;
     await publish({
-      kind: ran.length ? 'run' : 'error',
+      kind: ran.length || conclusion === 'neutral' ? 'run' : 'error',
       conclusion,
       title: single?.title ?? `${headline(totals)} across ${results.length} agents`,
       body: single ? single.body : renderMulti(results, ctx.runUrl),
@@ -341,6 +369,10 @@ async function main() {
         agents: results.map((r) => ({ agent: r.label, run_id: r.runId ?? null, conclusion: r.conclusion })),
         // Kept by the app so `@rook explain <id>` answers without a new run.
         scenarios: ran.flatMap((r) => r.outcomes.filter((o) => o.status !== 'Pass' || o.compromised).map((o) => ({ ...o, agent: r.label }))).slice(0, 100),
+        // For the app's gate policy and the check's scenario table.
+        outcomes: ran.flatMap((r) => r.outcomes.map((o) => ({ id: o.id, agent: r.label, title: o.title ?? null, status: o.status, compromised: Boolean(o.compromised), change: changeOf(r.comparison, o.id) }))).slice(0, 300),
+        comparison: summarizeComparison(ran),
+        errors: results.filter((r) => !r.rep && r.conclusion === 'failure').length,
       },
     });
     return conclusion === 'failure' && (failJob || ran.length === 0) ? 1 : 0;
@@ -362,19 +394,45 @@ async function main() {
       if (agent.id) await rook.useAgent(agent.id);
       if (flag('approve-profiles', true)) await rook.approveProfiles();
       let only = input('only');
+      const selection = parseSelection(input('selection'));
+      let note = selectionNote(selection, null);
+      let klass = input('class');
+      // Explicit IDs win: QA can try a scenario before approving it.
+      if (!only && filtersScenarios(selection)) {
+        const runnable = await rook.runnableScenarioIds();
+        if (!runnable) return failed('scenarios could not be listed', '`rook scenarios list --json` gave no list, so the suite could not be resolved');
+        const resolved = resolveSelection(runnable, await readScenarioMeta(rook.cwd, agent.id), selection, klass);
+        note = selectionNote(selection, resolved);
+        log(`${label}: ${note.replace(/\*\*|`/g, '')}`);
+        if (resolved.ids.length === 0) {
+          const what = selection.suite ? `suite ${selection.suite}` : 'this selection';
+          const why = resolved.unapproved ? `: ${resolved.unapproved} match but none is approved for CI. Approve them with \`@rook approve <id>\`` : '';
+          return {
+            label,
+            runId: null,
+            conclusion: 'neutral',
+            title: `no scenarios in ${what}`,
+            body: renderNotice({ title: embedded ? `${label}: no scenarios in ${what}` : `no scenarios in ${what}`, conclusion: 'neutral', body: `No runnable scenario of **${label}** is in ${what}${why}. Nothing ran and no credits were spent.`, runUrl: ctx.runUrl }),
+            section: `### ⚪ ${label} — no scenarios in ${what}\n\nNothing ran${why}.\n`,
+          };
+        }
+        only = resolved.ids.join(',');
+        klass = ''; // already applied
+      }
       const maxScenarios = Number(input('max-scenarios')) || 0;
-      if (!only && maxScenarios > 0) {
-        const ids = await rook.runnableScenarioIds();
+      if (maxScenarios > 0) {
+        const ids = only ? only.split(',') : await rook.runnableScenarioIds();
         if (ids && ids.length > maxScenarios) {
           only = ids.slice(0, maxScenarios).join(',');
           log(`${label}: max-scenarios ${maxScenarios}, running ${only}`);
+          note = [note, `capped at ${maxScenarios} by max-scenarios`].filter(Boolean).join(' · ');
         }
       }
       const run = await rook.run({
         name: `gh-${ctx.runId}${prNumber ? `-pr${prNumber}` : ''}`,
         concurrency: Number(input('concurrency', '3')) || 3,
         only,
-        klass: input('class'),
+        klass,
         category: input('category'),
         tag: input('tag'),
         test: !recorded,
@@ -396,7 +454,7 @@ async function main() {
       const outcomes = await collectOutcomes(evidenceDir, rep);
       const decision = decide(rep, { failOnUnverifiable: flag('fail-on-unverifiable', false) });
       const comparison = mode === 'run' ? compare(await readBaseline(baselineDir, key), outcomes) : null;
-      const args = { report: rep, runCredits: run.doc.credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded };
+      const args = { report: rep, runCredits: run.doc.credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded, note };
 
       await stageEvidence(evidenceDir, path.join(evidenceRoot, key, runId), redact);
       if (mode === 'baseline') {
@@ -408,6 +466,7 @@ async function main() {
         runId,
         rep,
         outcomes,
+        comparison,
         credits: run.doc.credits,
         conclusion: decision.conclusion,
         title: headline(rep.totals),

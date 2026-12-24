@@ -3,3 +3,14 @@ auto: true
 adversarial: auto
 max_runs_per_pr_per_hour: 6
 workflow: rook.yml
+
+# Suites: by the tags, class and category in the scenario files.
+suites:
+  smoke: { tags: [smoke] }
+  security: { class: adversarial }
+# Automatic PR runs and a bare `@rook test` run the smoke suite...
+pr_suite: smoke
+# ...and only scenarios approved for CI (`@rook approve SC-006`).
+require_approval: true
+# Only scenarios that pass on main and fail here fail the check.
+gate: regressions

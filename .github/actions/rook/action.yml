@@ -36,6 +36,11 @@ inputs:
   tag:
     description: Comma-separated tags.
     default: ""
+  selection:
+    description: >-
+      JSON from the Rook app: {"suite","tags" (any of),"class","category","require" (all of, e.g. ["ci-approved"])}.
+      Resolved against the scenario files; the matching runnable scenarios run with --only.
+    default: ""
   max-scenarios:
     description: Run at most this many runnable scenarios (by ID order) to cap credit spend. 0 means no cap.
     default: "0"
@@ -145,6 +150,7 @@ runs:
         ROOK_IN_CLASS: ${{ inputs.class }}
         ROOK_IN_CATEGORY: ${{ inputs.category }}
         ROOK_IN_TAG: ${{ inputs.tag }}
+        ROOK_IN_SELECTION: ${{ inputs.selection }}
         ROOK_IN_MAX_SCENARIOS: ${{ inputs.max-scenarios }}
         ROOK_IN_CONCURRENCY: ${{ inputs.concurrency }}
         ROOK_IN_RECORD: ${{ inputs.record }}

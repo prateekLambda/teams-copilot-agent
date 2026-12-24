@@ -62,7 +62,7 @@ function renderChanges(cmp) {
 }
 
 /** The PR comment, check-run summary and job summary for a completed run. */
-export function renderRun({ report, runCredits, decision, outcomes, comparison, runUrl, agentLabel, recorded, embedded = false }) {
+export function renderRun({ report, runCredits, decision, outcomes, comparison, runUrl, agentLabel, recorded, note = '', embedded = false }) {
   const t = report.totals;
   const icon = decision.conclusion === 'success' ? '✅' : '❌';
   // Embedded: one agent's section inside a multi-agent comment.
@@ -72,6 +72,7 @@ export function renderRun({ report, runCredits, decision, outcomes, comparison, 
     '',
     agentLabel ? `Agent **${esc(agentLabel)}** · run \`${report.run_id}\`${recorded ? '' : ' · test run, kept out of the project timeline'}` : `Run \`${report.run_id}\``,
     '',
+    ...(note ? [note, ''] : []),
   ];
   if (report.headline) lines.push(quote(report.headline.trim()), '');
   if (decision.reasons.length) lines.push(`**Failing the check:** ${decision.reasons.join('; ')}.`, '');
