@@ -42,6 +42,15 @@ function renderScenario(o) {
   if (o.status === 'Unable to Verify' && o.unverifiable_reason) lines.push(`- Why it could not be checked: \`${o.unverifiable_reason}\``);
   if (o.cause) lines.push(`- Likely cause: ${esc(o.cause)}`);
   if (o.remedy) lines.push(`- Suggested change: ${esc(o.remedy)}`);
+  if (o.transcript?.length) {
+    lines.push('', '**Conversation**' + (o.transcript.length >= 6 ? ' (last turns)' : ''), '');
+    for (const t of o.transcript) lines.push(`> **${html(t.role)}:** ${html(t.content).replace(/\r?\n/g, ' ')}`, '>');
+    lines.pop();
+  }
+  if (o.calls?.length) {
+    lines.push('', '**Tool calls**', '');
+    for (const c of o.calls) lines.push(`- \`${html(c.name)}\`(${html(c.args)})${c.result ? ` → ${html(c.result)}` : ''}`);
+  }
   lines.push('', '</details>');
   return lines.join('\n');
 }
