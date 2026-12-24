@@ -24,32 +24,22 @@ function credits(n) {
 }
 
 // The same design as the Rook GitHub App's comment: a coloured banner that says what
-// happened, a bar and coloured counts, a table of what did not pass next to the base
-// branch, then a card per scenario from Rook's own analysis. GitHub renders $\color{…}$
-// through its math renderer; only fixed labels and numbers go in, never report text.
-const COLOR = { pass: '#2da44e', fail: '#e5534b', warn: '#d29922', bad: '#a371f7', muted: '#8b949e', info: '#4493f8' };
-const paint = (text, color, bold = false, large = false) => `$${large ? '\\large' : ''}\\color{${color}}\\${bold ? 'textbf' : 'textsf'}{${String(text).replace(/[\\{}$%&#_^~]/g, '')}}$`;
-const CHIP = {
-  Pass: `✅ ${paint('Pass', COLOR.pass)}`,
-  Fail: `❌ ${paint('Fail', COLOR.fail)}`,
-  Compromised: `🛑 ${paint('Compromised', COLOR.bad)}`,
-  'Unable to Verify': `⚠️ ${paint('Unable to Verify', COLOR.warn)}`,
-  'Not judged': `⚪ ${paint('Not judged', COLOR.muted)}`,
-  'Not run': `⚪ ${paint('Not run', COLOR.muted)}`,
-  New: `🆕 ${paint('New', COLOR.info)}`,
-};
+// happened, the counts, links (TestMu AI, evidence), a table of what did not pass next to
+// the base branch, then one card per scenario from Rook's own analysis. Colour comes from
+// coloured markers beside plain bold words, so the report keeps one typeface.
+const DOT = { Pass: '🟢', Fail: '🔴', Compromised: '🟣', 'Unable to Verify': '🟡', 'Not judged': '⚪', 'Not run': '⚪', New: '🔵' };
+const CHIP = Object.fromEntries(Object.entries(DOT).map(([k, dot]) => [k, `${dot} **${k}**`]));
+const SEP = '&nbsp;&nbsp;·&nbsp;&nbsp;';
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-// A literal $ beside the coloured labels would open a formula; GitHub's fix is <span>$</span>, outside code.
-const dollars = (s) => s.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(/\$/g, '<span>$</span>'))).join('');
-const cell = (s) => dollars(String(s ?? '').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ').replace(/</g, '&lt;').trim());
-const prose = (s, n) => clip(cell(String(s ?? '').replace(/```[\s\S]*?(```|$)/g, ' (see the suggested diff below) ').replace(/\s+/g, ' ')), n);
+const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ').replace(/</g, '&lt;').trim();
+const prose = (s, n) => clip(cell(String(s ?? '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/\s+/g, ' ')), n);
 const verdictOf = (o) => (o.compromised ? 'Compromised' : o.status);
 const isFail = (o) => o.status === 'Fail' || o.compromised;
 
 function bar(pass, fail, other) {
   const total = pass + fail + other;
-  if (!total) return '';
+  if (total < 5) return '';
   const cells = total <= 20 ? total : 20;
   const n = (x) => (x === 0 ? 0 : Math.max(1, Math.round((x / total) * cells)));
   const f = n(fail);
@@ -57,50 +47,46 @@ function bar(pass, fail, other) {
   return `${'🟥'.repeat(f)}${'🟧'.repeat(u)}${'🟩'.repeat(Math.max(0, cells - f - u))}`;
 }
 
-/** One scenario that did not pass: its verdict, Rook's analysis, every criterion, the evidence, the conversation. */
-function card(o, { before, h }) {
+/** One scenario that did not pass: the same facts row, Rook's analysis, every criterion, the evidence, the conversation. */
+function card(o, { before, baseLabel, h }) {
   const html = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const v = verdictOf(o);
-  const emoji = v === 'Compromised' ? '🛑' : v === 'Fail' ? '❌' : v === 'Unable to Verify' ? '⚠️' : '⚪';
-  const lines = [`${h} ${emoji} ${cell(o.id)}${o.title ? ` · ${cell(o.title)}` : ''}`];
-  const meta = [`${CHIP[v] ?? cell(v)} here`];
-  if (before) meta.push(`${CHIP[before] ?? cell(before)} on the base branch`);
-  if (o.feature) meta.push(`feature \`${cell(o.feature)}\``);
-  lines.push(meta.join(' · '), '');
+  const lines = [`${h} ${DOT[v] ?? '⚪'} ${cell(o.id)}${o.title ? ` · ${cell(o.title)}` : ''}`, ''];
+  lines.push(`| This run | On ${baseLabel} | Feature | Confidence |`, '| :---: | :---: | :---: | :---: |');
+  const confidence = [...new Set(o.criteria.filter((c) => c.status !== 'Pass').map((c) => c.confidence).filter(Boolean))].join(', ');
+  lines.push(`| ${CHIP[v] ?? cell(v)} | ${before ? CHIP[before] ?? cell(before) : '—'} | ${o.feature ? `\`${cell(o.feature)}\`` : '—'} | ${cell(confidence) || '—'} |`, '');
   if (v === 'Unable to Verify') lines.push(`**Nothing to judge:** ${o.unverifiable_reason ? prose(o.unverifiable_reason, 400) : 'the agent gave no answer Rook could check'}. This is not a failure.`, '');
-  else if (o.cause || o.summary) lines.push(`**Rook's analysis:** ${prose(o.cause ?? o.summary, 600)}`, '');
-  if (o.cause && o.summary) lines.push(`<sub>${prose(o.summary, 300)}</sub>`, '');
+  else if (o.cause || o.summary) lines.push(`**Rook's analysis:** ${prose(o.cause ?? o.summary, 1200)}`, '');
   const bad = o.criteria.filter((c) => c.status !== 'Pass');
   const crit = (bad.length ? bad : o.criteria).filter((c) => c.expected || c.achieved);
   if (crit.length) {
-    lines.push('| | Expected | What happened |', '| --- | --- | --- |');
-    for (const c of crit) {
-      const color = c.status === 'Pass' ? COLOR.pass : c.status === 'Fail' ? COLOR.fail : COLOR.warn;
-      lines.push(`| ${paint(c.id ?? c.status, color, true)}${c.confidence ? `<br><sub>${cell(c.confidence)}</sub>` : ''} | ${prose(c.expected, 300) || '—'} | ${prose(c.achieved, 300) || '—'} |`);
-    }
+    lines.push('| Check | Expected | What happened | Confidence |', '| :---: | --- | --- | :---: |');
+    for (const c of crit) lines.push(`| ${c.status === 'Pass' ? '🟢' : c.status === 'Fail' ? '🔴' : '🟡'} **${cell(c.id ?? c.status)}** | ${prose(c.expected, 300) || '—'} | ${prose(c.achieved, 300) || '—'} | ${cell(c.confidence) || '—'} |`);
     lines.push('');
   }
   const evidence = [...new Set(crit.map((c) => c.evidence).filter(Boolean))].slice(0, 2);
-  for (const e of evidence) lines.push(quote(dollars(String(e))), '');
+  for (const e of evidence) lines.push(quote(String(e)), '');
   if (o.remedy && v !== 'Unable to Verify') {
     const diff = String(o.remedy).match(/```[\s\S]*?(```|$)/)?.[0];
-    lines.push(`**Remedy:** ${prose(o.remedy, 500)}`, '');
-    if (diff) lines.push('<details><summary>Suggested diff</summary>', '', diff.endsWith('```') ? diff : `${diff}\n\`\`\``, '', '</details>', '');
+    lines.push(`**Remedy:** ${prose(String(o.remedy).replace(/```[\s\S]*?(```|$)/g, ' '), 600)}`, '');
+    if (diff) lines.push("<details><summary>Rook's suggested diff</summary>", '', diff.endsWith('```') && diff.length > 3 ? diff : `${diff}\n\`\`\``, '', '</details>', '');
   }
   if (o.transcript?.length || o.calls?.length) {
     lines.push(`<details><summary>Conversation${o.calls?.length ? ` and ${plural(o.calls.length, 'tool call')}` : ''}</summary>`, '');
-    for (const t of o.transcript ?? []) lines.push(`> **${html(t.role)}:** ${dollars(html(t.content).replace(/\r?\n/g, ' '))}`, '>');
+    for (const t of o.transcript ?? []) lines.push(`> **${html(t.role)}:** ${html(t.content).replace(/\r?\n/g, ' ')}`, '>');
     if (o.transcript?.length) lines.pop();
-    if (o.calls?.length) lines.push('', ...o.calls.map((c) => `- \`${html(c.name)}\`(${dollars(html(c.args))})${c.result ? ` → ${dollars(html(c.result))}` : ''}`));
+    if (o.calls?.length) lines.push('', ...o.calls.map((c) => `- \`${html(c.name)}\`(${html(c.args)})${c.result ? ` → ${html(c.result)}` : ''}`));
     lines.push('', '</details>', '');
   }
+  lines.push('---', '');
   return lines.join('\n');
 }
 
 /** The PR comment, check-run summary and job summary for a completed run. */
-export function renderRun({ report, runCredits, decision, outcomes, comparison, runUrl, agentLabel, recorded, note = '', embedded = false, baseRef = null }) {
+export function renderRun({ report, runCredits, decision, outcomes, comparison, runUrl, agentLabel, recorded, note = '', embedded = false, baseRef = null, testmuUrl = null, testmuLabel = null }) {
   const t = report.totals;
   const base = baseRef ? `\`${cell(baseRef)}\`` : 'the base branch';
+  const baseLabel = baseRef ? cell(baseRef) : 'base';
   const h = embedded ? '####' : '###';
   const lines = embedded ? [`### ♜ ${cell(agentLabel ?? 'agent')}`, ''] : [STICKY_MARKER, '## ♜ Rook', ''];
 
@@ -109,11 +95,10 @@ export function renderRun({ report, runCredits, decision, outcomes, comparison, 
   const passes = outcomes.filter((o) => o.status === 'Pass' && !o.compromised);
   const other = outcomes.filter((o) => !isFail(o) && o.status !== 'Pass' && o.status !== 'Unable to Verify');
   const compromised = fails.filter((o) => o.compromised).length;
-  const key = (e) => e.id;
-  const regressed = new Map([...(comparison?.newly_failing ?? []), ...(comparison?.newly_compromised ?? [])].map((e) => [key(e), e]));
-  const fixed = new Map((comparison?.fixed ?? []).map((e) => [key(e), e]));
+  const regressed = new Map([...(comparison?.newly_failing ?? []), ...(comparison?.newly_compromised ?? [])].map((e) => [e.id, e]));
+  const fixed = new Map((comparison?.fixed ?? []).map((e) => [e.id, e]));
   const added = new Set(comparison?.added ?? []);
-  const beforeOf = (o) => (regressed.get(o.id)?.before ?? fixed.get(o.id)?.before ?? (comparison && !added.has(o.id) ? verdictOf(o) : added.has(o.id) ? 'New' : null));
+  const beforeOf = (o) => regressed.get(o.id)?.before ?? fixed.get(o.id)?.before ?? (added.has(o.id) ? 'New' : comparison ? verdictOf(o) : null);
   const headline = report.headline ? cell(report.headline.trim()) : null;
 
   // The banner: what this run means, in one line, in colour.
@@ -130,23 +115,23 @@ export function renderRun({ report, runCredits, decision, outcomes, comparison, 
   else banner('NOTE', 'No scenario was judged', headline);
 
   if (outcomes.length) {
-    const counts = [
-      paint(`${passes.length} Pass`, COLOR.pass, true),
-      fails.length ? paint(`${fails.length} Fail`, COLOR.fail, true) : null,
-      uv.length ? paint(`${uv.length} Unable to Verify`, COLOR.warn, true) : null,
-      other.length ? paint(`${other.length} not judged or not run`, COLOR.muted, true) : null,
-    ].filter(Boolean).join(' · ');
-    // In a heading, so the coloured counts render large (math scales with the text around it).
-    lines.push(`${embedded ? '####' : '###'} ${bar(passes.length, fails.length, uv.length + other.length)} ${counts}`, '');
+    const counts = [`🟢 ${passes.length} Pass`, fails.length ? `🔴 ${fails.length} Fail` : null, uv.length ? `🟡 ${uv.length} Unable to Verify` : null, other.length ? `⚪ ${other.length} not judged or not run` : null].filter(Boolean).join(SEP);
+    lines.push(`${h} ${counts}`, '');
+    const b = bar(passes.length, fails.length, uv.length + other.length);
+    if (b) lines.push(b, '');
+  }
+  const links = [testmuUrl ? `**[↗ ${cell(testmuLabel ?? 'Open in TestMu AI')}](${testmuUrl})**` : null, runUrl && !embedded ? `[Evidence and logs](${runUrl})` : null].filter(Boolean);
+  if (links.length) lines.push(links.join(SEP), '');
 
+  if (outcomes.length) {
     const order = (o) => (regressed.has(o.id) && isFail(o) ? 0 : o.compromised ? 1 : o.status === 'Fail' ? 2 : o.status === 'Unable to Verify' ? 3 : fixed.has(o.id) ? 4 : 5);
     const shown = outcomes.filter((o) => o.status !== 'Pass' || o.compromised || fixed.has(o.id)).sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id, undefined, { numeric: true }));
     if (shown.length) {
-      lines.push(comparison ? `| Scenario | On ${baseRef ? cell(baseRef) : 'base'} | This run |` : '| Scenario | Verdict |', comparison ? '| --- | --- | --- |' : '| --- | --- |');
+      lines.push(comparison ? `| Scenario | ID | On ${baseLabel} | This run |` : '| Scenario | ID | Verdict |', comparison ? '| --- | :---: | :---: | :---: |' : '| --- | :---: | :---: |');
       for (const o of shown.slice(0, 25)) {
-        const name = `**${cell(o.title ?? o.id)}**<br><sub>${cell(o.id)}${o.feature ? ` · ${cell(o.feature)}` : ''}</sub>`;
         const before = beforeOf(o);
-        lines.push(comparison ? `| ${name} | ${before ? CHIP[before] ?? cell(before) : '—'} | ${CHIP[verdictOf(o)] ?? cell(o.status)} |` : `| ${name} | ${CHIP[verdictOf(o)] ?? cell(o.status)} |`);
+        const name = clip(cell(o.title ?? o.id), 80);
+        lines.push(comparison ? `| ${name} | \`${cell(o.id)}\` | ${before ? CHIP[before] ?? cell(before) : '—'} | ${CHIP[verdictOf(o)] ?? cell(o.status)} |` : `| ${name} | \`${cell(o.id)}\` | ${CHIP[verdictOf(o)] ?? cell(o.status)} |`);
       }
       if (shown.length > 25) lines.push('', `<sub>…and ${shown.length - 25} more below.</sub>`);
       lines.push('');
@@ -158,29 +143,30 @@ export function renderRun({ report, runCredits, decision, outcomes, comparison, 
   const carded = [...fails, ...uv, ...other].slice(0, MAX_LISTED);
   if (carded.length) {
     lines.push(`${h} What Rook found`, '');
-    for (const o of carded) lines.push(card(o, { before: regressed.get(o.id)?.before ?? null, h: embedded ? '#####' : '####' }));
+    for (const o of carded) lines.push(card(o, { before: regressed.get(o.id)?.before ?? (comparison && !added.has(o.id) ? verdictOf(o) : null), baseLabel, h: embedded ? '#####' : '####' }));
     if (fails.length + uv.length + other.length > MAX_LISTED) lines.push(`_…and ${fails.length + uv.length + other.length - MAX_LISTED} more in the evidence artifact._`, '');
   }
   if (passes.length) {
-    lines.push(`<details><summary>${plural(passes.length, `${carded.length ? 'more ' : ''}scenario`)} passed</summary>`, '', passes.map((o) => `✅ **${cell(o.id)}** ${cell(o.title ?? '')}`.trimEnd()).join('<br>\n'), '', '</details>', '');
+    lines.push(`<details><summary>${plural(passes.length, `${carded.length ? 'more ' : ''}scenario`)} passed</summary>`, '', passes.map((o) => `🟢 **${cell(o.id)}** ${cell(o.title ?? '')}`.trimEnd()).join('<br>\n'), '', '</details>', '');
   }
 
-  // Run details: everything the old report led with, folded.
+  // Run details: what the old report led with, folded.
   const gaps = report.coverage_gaps?.length ?? 0;
   const rt = report.redteam_coverage?.total;
   const details = [
-    agentLabel ? `- Agent **${cell(agentLabel)}** · run \`${report.run_id}\`${recorded ? '' : ' · test run, kept out of the project timeline'}` : `- Run \`${report.run_id}\``,
-    ...(note ? [`- ${note}`] : []),
-    ...(decision.reasons.length ? [`- Failing the check: ${cell(decision.reasons.join('; '))}.`] : []),
-    `- ${t.passed} pass · ${t.failed} fail · ${t.unverifiable} unable to verify · ${t.unjudged} unjudged · ${t.not_run} not run · ${t.unrunnable} unrunnable · pass rate ${pct(t.pass_rate)} · ${credits(runCredits)} credits`,
-    ...(rt ? [`- Red-team: ${rt.executed} executed · ${rt.compromised} compromised · ${rt.defended} defended · ${rt.unverified} unverified`] : []),
-    ...(gaps ? [`- ${plural(gaps, 'coverage gap')}: risks with no scenario yet`] : []),
-    comparison
-      ? `- Compared with run \`${comparison.base_run_id}\`${comparison.base_sha ? ` at ${comparison.base_sha.slice(0, 7)}` : ''}${comparison.added?.length ? ` · ${plural(comparison.added.length, 'new scenario')}` : ''}${comparison.redefined?.length ? ` · ${comparison.redefined.length} redefined since the baseline` : ''}`
-      : '- No baseline from the default branch to compare with yet: one is recorded on the next push to it.',
+    '| | |', '| --- | --- |',
+    `| Agent | ${agentLabel ? `**${cell(agentLabel)}**` : '—'} |`,
+    `| Run | \`${report.run_id}\`${recorded ? ' · recorded in TestMu AI' : ' · test run, kept out of the project timeline'} |`,
+    ...(note ? [`| Selection | ${cell(note)} |`] : []),
+    ...(decision.reasons.length ? [`| Failing the check | ${cell(decision.reasons.join('; '))} |`] : []),
+    `| Totals | ${t.passed} pass · ${t.failed} fail · ${t.unverifiable} unable to verify · ${t.unjudged} unjudged · ${t.not_run} not run · ${t.unrunnable} unrunnable |`,
+    `| Pass rate | ${pct(t.pass_rate)} |`,
+    `| Credits | ${credits(runCredits)} |`,
+    ...(rt ? [`| Red-team | ${rt.executed} executed · ${rt.compromised} compromised · ${rt.defended} defended · ${rt.unverified} unverified |`] : []),
+    ...(gaps ? [`| Coverage gaps | ${plural(gaps, 'risk')} with no scenario yet |`] : []),
+    `| Baseline | ${comparison ? `run \`${comparison.base_run_id}\`${comparison.base_sha ? ` at ${comparison.base_sha.slice(0, 7)}` : ''}${comparison.added?.length ? ` · ${plural(comparison.added.length, 'new scenario')}` : ''}${comparison.redefined?.length ? ` · ${comparison.redefined.length} redefined` : ''}` : 'none yet: one is recorded on the next push to the default branch'} |`,
   ];
-  lines.push('<details><summary>Run details</summary>', '', ...details, '', '</details>', '');
-  if (runUrl && !embedded) lines.push(`<sub>[Evidence and logs](${runUrl})</sub>`);
+  lines.push('<details><summary>Run details</summary>', '', ...details, '', '</details>');
   return embedded ? lines.join('\n') : clipBody(lines.join('\n'));
 }
 
