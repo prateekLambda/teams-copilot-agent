@@ -17,7 +17,7 @@ on:
       selection: { description: "suite and approval filter, JSON from the app", default: "" }
       comment_id: { default: "" }
       generate_total: { default: "" }
-  # TEMPORARY (Rook App test of nightly regression issues): every 5 minutes, SC-006 only.
+  # TEMPORARY (Rook App test of nightly regression issues): every 5 minutes (GitHub's shortest interval), SC-006 only.
   schedule:
     - cron: "*/5 * * * *"
   push:
