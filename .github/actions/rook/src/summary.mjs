@@ -131,12 +131,13 @@ export function renderRun({ report, runCredits, decision, outcomes, comparison, 
 
   if (outcomes.length) {
     const counts = [
-      paint(`${passes.length} Pass`, COLOR.pass, true, true),
-      fails.length ? paint(`${fails.length} Fail`, COLOR.fail, true, true) : null,
-      uv.length ? paint(`${uv.length} Unable to Verify`, COLOR.warn, true, true) : null,
-      other.length ? paint(`${other.length} not judged or not run`, COLOR.muted, true, true) : null,
+      paint(`${passes.length} Pass`, COLOR.pass, true),
+      fails.length ? paint(`${fails.length} Fail`, COLOR.fail, true) : null,
+      uv.length ? paint(`${uv.length} Unable to Verify`, COLOR.warn, true) : null,
+      other.length ? paint(`${other.length} not judged or not run`, COLOR.muted, true) : null,
     ].filter(Boolean).join(' · ');
-    lines.push(`${bar(passes.length, fails.length, uv.length + other.length)} ${counts}`, '');
+    // In a heading, so the coloured counts render large (math scales with the text around it).
+    lines.push(`${embedded ? '####' : '###'} ${bar(passes.length, fails.length, uv.length + other.length)} ${counts}`, '');
 
     const order = (o) => (regressed.has(o.id) && isFail(o) ? 0 : o.compromised ? 1 : o.status === 'Fail' ? 2 : o.status === 'Unable to Verify' ? 3 : fixed.has(o.id) ? 4 : 5);
     const shown = outcomes.filter((o) => o.status !== 'Pass' || o.compromised || fixed.has(o.id)).sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id, undefined, { numeric: true }));
