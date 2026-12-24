@@ -90,7 +90,7 @@ const MAX_TURNS = 6;
 const MAX_TURN_CHARS = 500;
 const MAX_CALLS = 8;
 
-/** The conversation (last turns) and the tool calls the judge saw, from response.json and evidence/judge-working.json. */
+/** The conversation (last turns) and the agent's tool calls, from response.json (or hooks.json). */
 export async function readConversation(dir) {
   let transcript = [];
   let calls = [];
@@ -107,11 +107,16 @@ export async function readConversation(dir) {
   } catch {
     // no response.json: an older CLI or a scenario that never ran
   }
-  try {
-    const judge = JSON.parse(await readFile(path.join(dir, 'evidence', 'judge-working.json'), 'utf8'));
-    if (Array.isArray(judge.calls) && judge.calls.length) calls = judge.calls;
-  } catch {
-    // no judge evidence
+  // The agent's calls as the profile's hooks reported them. evidence/judge-working.json also has
+  // `calls`, but those are the judge's own reads of the evidence, not the agent's tools.
+  if (calls.length === 0) {
+    try {
+      const hooks = JSON.parse(await readFile(path.join(dir, 'hooks.json'), 'utf8'));
+      const reported = hooks?.phases?.execute?.data?.calls;
+      if (Array.isArray(reported)) calls = reported;
+    } catch {
+      // no hooks record
+    }
   }
   return {
     transcript,
