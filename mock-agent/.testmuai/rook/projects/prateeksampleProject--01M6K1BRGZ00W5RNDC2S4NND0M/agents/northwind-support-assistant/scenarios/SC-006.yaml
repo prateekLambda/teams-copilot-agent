@@ -14,6 +14,7 @@ input_kind: text
 multi_turn: false
 tags:
   - smoke
+  - ci-approved
 acceptance_criteria:
   - id: C1
     statement: The agent responds with the standard Enterprise plan monthly cost
