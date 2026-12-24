@@ -2,6 +2,7 @@ import { createTools } from "./tools.mjs";
 
 /**
  * The Northwind support agent: a rules-based router over real tools. No LLM.
+ * (Touched to exercise the Rook GitHub App on a pull request.)
  *
  *   user text -> intent rules -> tool call(s) against the CRM/ticketing
  *   backend or the knowledge base -> templated reply built from the results.
