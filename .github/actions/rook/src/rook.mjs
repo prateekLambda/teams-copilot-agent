@@ -1,3 +1,4 @@
+import { ciArgs } from './ci.mjs';
 import { exec, parseJsonDocument } from './exec.mjs';
 
 /** Thin wrapper over the installed `rook` CLI. ROOK_BIN overrides the binary (tests use a fake). */
@@ -41,7 +42,10 @@ export class Rook {
     const run = await this.call(['help', 'run']);
     const profile = await this.call(['help', 'profile']);
     const runs = await this.call(['help', 'runs']);
+    const top = await this.call(['help']);
     this.caps = {
+      // RGA-022: one command that runs, gates and compares (rook.ci.v1).
+      ci: top.code === 0 && /^\s+ci\b/m.test(top.stdout + top.stderr),
       // 0.2.0 replaced `run --test` with `run --local`.
       localFlag: /--local\b/.test(run.stdout + run.stderr) ? '--local' : '--test',
       // 0.2.0: hook scripts run only once approved on this machine.
@@ -105,6 +109,19 @@ export class Rook {
     return { code: r.code, doc: parseJsonDocument(r.stdout), stderr: r.stderr };
   }
 
+  /** `rook ci --json` (RGA-022); returns the parsed rook.ci.v1 document (or null) and the exit code. */
+  async ci({ onProgress, ...opts }) {
+    const caps = await this.capabilities();
+    const onStderrLine = onProgress
+      ? (line) => {
+          const m = line.match(/^\s*([A-Za-z]+-\d+):\s+([a-z][a-z _-]*)\s*$/);
+          if (m) onProgress(m[1], m[2].trim());
+        }
+      : undefined;
+    const r = await this.call(ciArgs({ ...opts, grants: this.grants, localFlag: caps.localFlag }), { onStderrLine });
+    return { code: r.code, doc: parseJsonDocument(r.stdout), stderr: r.stderr };
+  }
+
   async report(runId) {
     const r = await this.call(['report', runId, '--json']);
     return { code: r.code, doc: parseJsonDocument(r.stdout), stderr: r.stderr };
@@ -140,7 +157,7 @@ export function findBalance(doc, depth = 0) {
 // The CLI starts the agent's hooks from repository code, so it must not inherit
 // this action's credentials: the workflow token, the OIDC request token that
 // can mint tokens for the Rook app, or the Actions runtime token.
-const WITHHELD = /^(ROOK_IN_|ACTIONS_ID_TOKEN_REQUEST_|ACTIONS_RUNTIME_|ACTIONS_CACHE_URL$|ACTIONS_RESULTS_URL$|GITHUB_TOKEN$|INPUT_GITHUB-TOKEN$)/;
+const WITHHELD = /^(ROOK_IN_|ROOK_RESULTS_TOKEN$|ACTIONS_ID_TOKEN_REQUEST_|ACTIONS_RUNTIME_|ACTIONS_CACHE_URL$|ACTIONS_RESULTS_URL$|GITHUB_TOKEN$|INPUT_GITHUB-TOKEN$)/;
 
 export function childEnv(extra = {}, base = process.env) {
   const env = {};

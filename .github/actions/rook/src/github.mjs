@@ -28,7 +28,8 @@ export async function readContext(env = process.env) {
     isFork: Boolean(pr && pr.head?.repo?.full_name && pr.head.repo.full_name !== repository),
     isDefaultBranchPush: (env.GITHUB_EVENT_NAME ?? '') === 'push' && defaultBranch !== null && ref === `refs/heads/${defaultBranch}`,
     defaultBranch,
-    runUrl: repository ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repository}/actions/runs/${env.GITHUB_RUN_ID}` : null,
+    // A hosted runner sets ROOK_RUN_URL (empty: no Actions run to link to).
+    runUrl: env.ROOK_RUN_URL !== undefined ? env.ROOK_RUN_URL || null : repository ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repository}/actions/runs/${env.GITHUB_RUN_ID}` : null,
   };
 }
 
@@ -113,10 +114,11 @@ export async function oidcToken(audience, env = process.env, fetchImpl = fetch) 
 
 /** Hand results to the Rook GitHub App, which posts them as the app. */
 export async function postToApp({ appUrl, audience, payload, env = process.env, fetchImpl = fetch }) {
-  const token = await oidcToken(audience, env, fetchImpl);
+  // RGA-010: a TestMu-hosted runner has no GitHub OIDC token; the App gave it a job token for this check run.
+  const authorization = env.ROOK_RESULTS_TOKEN ? `RookJob ${env.ROOK_RESULTS_TOKEN}` : `Bearer ${await oidcToken(audience, env, fetchImpl)}`;
   const response = await fetchImpl(`${appUrl.replace(/\/$/, '')}/api/results`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': 'rook-action' },
+    headers: { authorization, 'content-type': 'application/json', 'user-agent': 'rook-action' },
     body: JSON.stringify(payload),
   });
   if (!response.ok) {

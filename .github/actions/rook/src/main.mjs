@@ -1,5 +1,6 @@
 import { appendFile, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { checkCi } from './ci.mjs';
 import { collectOutcomes, toBaseline } from './collect.mjs';
 import { compare } from './compare.mjs';
 import { exec } from './exec.mjs';
@@ -108,10 +109,17 @@ async function credentials() {
     headers: { 'content-type': 'application/json', 'user-agent': 'rook-action' },
     body: JSON.stringify({ token }),
   });
-  if (!response.ok) throw new Error(`OIDC token exchange → ${response.status}`);
+  if (!response.ok) {
+    // 403 names what is not linked and where an admin links it; show that, not just the status.
+    const detail = await response.json().then((b) => b?.error).catch(() => null);
+    throw new Error(`OIDC sign-in refused (${response.status})${detail ? `: ${String(detail).slice(0, 300)}` : ''}`);
+  }
   const body = await response.json();
   if (!body.username || !body.access_key) throw new Error('OIDC token exchange returned no username/access_key');
   mask(body.access_key);
+  const expires = Date.parse(body.expires_at ?? '');
+  if (!Number.isFinite(expires)) log('the token exchange gave no expires_at; credentials should be short-lived');
+  else if (expires - Date.now() > 65 * 60_000) log(`warning: the exchanged credentials last until ${body.expires_at}, more than an hour`);
   return { LT_USERNAME: body.username, LT_ACCESS_KEY: body.access_key };
 }
 
@@ -405,6 +413,11 @@ async function main() {
         outcomes: ran.flatMap((r) => r.outcomes.map((o) => ({ id: o.id, agent: r.label, title: o.title ?? null, status: o.status, compromised: Boolean(o.compromised), change: changeOf(r.comparison, o.id) }))).slice(0, 300),
         comparison: summarizeComparison(ran),
         errors: results.filter((r) => !r.rep && r.conclusion === 'failure').length,
+        // For the App's comment: Rook's one-line verdict, how the scenarios were picked, and how many could have run.
+        headline: single?.headline ?? null,
+        selection_note: results.map((r) => (r.note ? (single ? r.note : `${r.label}: ${r.note}`) : null)).filter(Boolean).join(' · ') || null,
+        fail_on_unverifiable: flag('fail-on-unverifiable', false),
+        runnable: ran.length && ran.every((r) => typeof r.runnable === 'number') ? ran.reduce((n, r) => n + r.runnable, 0) : null,
       },
     });
     return conclusion === 'failure' && (failJob || ran.length === 0) ? 1 : 0;
@@ -460,35 +473,73 @@ async function main() {
           note = [note, `capped at ${maxScenarios} by max-scenarios`].filter(Boolean).join(' · ');
         }
       }
-      const run = await rook.run({
-        name: `gh-${ctx.runId}${prNumber ? `-pr${prNumber}` : ''}`,
-        concurrency: Number(input('concurrency', '3')) || 3,
-        only,
-        klass,
-        profile: selection.profile,
-        onProgress: progressReporter(label, only ? only.split(',').length : null),
-        category: input('category'),
-        tag: input('tag'),
-        test: !recorded,
-      });
-      const runCheck = checkRun(run.doc);
-      if (!runCheck.complete) {
-        const title = runCheck.nothingRan ? 'no run: refused before anything ran' : runCheck.halted ? 'incomplete run' : 'run did not complete';
-        return failed(title, runCheck.problem, run.doc?.run_id ?? null);
+      const runName = `gh-${ctx.runId}${prNumber ? `-pr${prNumber}` : ''}`;
+      const caps = await rook.capabilities();
+      let runId, rep, evidenceDir, outcomes, decision, comparison, credits;
+      if (caps.ci && env.ROOK_CI !== 'off') {
+        // RGA-022: Rook runs, gates and compares; the Action only reports.
+        const base = mode === 'run' ? await readBaseline(baselineDir, key) : null;
+        let baselineFile = null;
+        if (base) {
+          baselineFile = path.join(tmpRoot(), `rook-baseline-${key}.json`);
+          await writeFile(baselineFile, JSON.stringify(base));
+        }
+        const ci = await rook.ci({
+          name: runName,
+          concurrency: Number(input('concurrency', '3')) || 3,
+          only,
+          klass,
+          profile: selection.profile,
+          category: input('category'),
+          tag: input('tag'),
+          test: !recorded,
+          failOnUnverifiable: flag('fail-on-unverifiable', false),
+          baseline: baselineFile,
+          onProgress: progressReporter(label, only ? only.split(',').length : null),
+        });
+        const ciCheck = checkCi(ci.doc);
+        if (!ciCheck.valid) return failed('rook ci did not complete', `${ciCheck.problem}. An incomplete result is never treated as a pass`, ci.doc?.run_id ?? null);
+        ({ run_id: runId, report: rep, credits } = ci.doc);
+        // Optional lists default to empty, so the report renders the same as from the Action's own collection.
+        outcomes = ci.doc.outcomes.map((o) => ({ title: null, compromised: false, summary: null, cause: null, remedy: null, feature: null, transcript: [], calls: [], ...o, criteria: o.criteria ?? [] }));
+        evidenceDir = path.resolve(rook.cwd, ci.doc.dir);
+        decision = ci.doc.gate;
+        comparison = mode === 'run' && ci.doc.comparison ? { base_run_id: null, base_sha: null, redefined: [], ...ci.doc.comparison } : null;
+        label = rep.agent_id ?? label;
+        if (recorded) await rook.runsSync();
+      } else {
+        const run = await rook.run({
+          name: runName,
+          concurrency: Number(input('concurrency', '3')) || 3,
+          only,
+          klass,
+          profile: selection.profile,
+          onProgress: progressReporter(label, only ? only.split(',').length : null),
+          category: input('category'),
+          tag: input('tag'),
+          test: !recorded,
+        });
+        const runCheck = checkRun(run.doc);
+        if (!runCheck.complete) {
+          const title = runCheck.nothingRan ? 'no run: refused before anything ran' : runCheck.halted ? 'incomplete run' : 'run did not complete';
+          return failed(title, runCheck.problem, run.doc?.run_id ?? null);
+        }
+        runId = run.doc.run_id;
+        credits = run.doc.credits;
+        if (recorded) await rook.runsSync();
+        const report = await rook.report(runId);
+        const reportCheck = checkReport(report.doc, runId);
+        if (!reportCheck.valid) return failed('report could not be read', `${reportCheck.problem}. A malformed report is never treated as a pass`, runId);
+        rep = report.doc.report;
+        label = rep.agent_id ?? label;
+        evidenceDir = path.resolve(rook.cwd, report.doc.dir);
+        outcomes = await collectOutcomes(evidenceDir, rep);
+        decision = decide(rep, { failOnUnverifiable: flag('fail-on-unverifiable', false) });
+        comparison = mode === 'run' ? compare(await readBaseline(baselineDir, key), outcomes) : null;
       }
-      const runId = run.doc.run_id;
-      if (recorded) await rook.runsSync();
-      const report = await rook.report(runId);
-      const reportCheck = checkReport(report.doc, runId);
-      if (!reportCheck.valid) return failed('report could not be read', `${reportCheck.problem}. A malformed report is never treated as a pass`, runId);
-
-      const rep = report.doc.report;
-      label = rep.agent_id ?? label;
-      const evidenceDir = path.resolve(rook.cwd, report.doc.dir);
-      const outcomes = await collectOutcomes(evidenceDir, rep);
-      const decision = decide(rep, { failOnUnverifiable: flag('fail-on-unverifiable', false) });
-      const comparison = mode === 'run' ? compare(await readBaseline(baselineDir, key), outcomes) : null;
-      const args = { report: rep, runCredits: run.doc.credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded, note };
+      const args = { report: rep, runCredits: credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded, note };
+      // For the App's comment: "Why these 6 of 14 scenarios".
+      const runnable = mode === 'run' ? ((await rook.runnableScenarioIds().catch(() => null))?.length ?? null) : null;
 
       await stageEvidence(evidenceDir, path.join(evidenceRoot, key, runId), redact);
       if (mode === 'baseline') {
@@ -501,9 +552,12 @@ async function main() {
         rep,
         outcomes,
         comparison,
-        credits: run.doc.credits,
+        credits,
         conclusion: decision.conclusion,
         title: headline(rep.totals),
+        headline: typeof rep.headline === 'string' ? rep.headline : null,
+        note: note || null,
+        runnable,
         body: renderRun(args),
         section: renderRun({ ...args, embedded: true }),
       };

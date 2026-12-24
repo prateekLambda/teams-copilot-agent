@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/LambdaTest/rook/github/action/schema/rook.ci.v1.json",
+  "title": "rook.ci.v1",
+  "description": "What `rook ci --json` prints (RGA-022): one run of a selection, gated and compared with a baseline. The Rook Action uses it when the CLI lists a `ci` command, and keeps its own logic otherwise. Flags: --name, --profile, --concurrency, --only, --class, --category, --tag, --local, --allow/--yes, --fail-on-unverifiable, --baseline <file in the rook.baseline.v1 shape the Action writes>.",
+  "type": "object",
+  "required": ["schema", "ok", "run_id", "credits", "dir", "report", "outcomes", "gate"],
+  "properties": {
+    "schema": { "const": "rook.ci.v1" },
+    "ok": { "type": "boolean", "description": "false: the run did not complete; `error` says why. Never a pass." },
+    "error": { "type": "string" },
+    "run_id": { "type": "string", "minLength": 1 },
+    "credits": { "type": "number", "minimum": 0 },
+    "dir": { "type": "string", "description": "The run's evidence directory, relative to the working directory." },
+    "report": { "type": "object", "description": "The same object as `rook report <run-id> --json` → report: run_id, agent_id, totals, clusters, headline, narrative, next.", "required": ["run_id", "totals", "clusters"] },
+    "outcomes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": ["string", "null"] },
+          "feature": { "type": ["string", "null"], "description": "The scenario's feature_id." },
+          "class": { "type": ["string", "null"] },
+          "category": { "type": ["string", "null"] },
+          "status": { "enum": ["Pass", "Fail", "Unable to Verify", "Not judged", "Not run"] },
+          "compromised": { "type": "boolean" },
+          "unverifiable_reason": { "type": ["string", "null"] },
+          "summary": { "type": ["string", "null"] },
+          "cause": { "type": ["string", "null"], "description": "Rook's root cause for the scenario's cluster." },
+          "remedy": { "type": ["string", "null"] },
+          "snapshot_hash": { "type": ["string", "null"], "description": "Hash of the scenario definition that ran: a changed hash marks it redefined against the baseline." },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": ["string", "null"] },
+                "status": { "type": "string" },
+                "criterion": { "type": ["string", "null"] },
+                "expected": { "type": ["string", "null"] },
+                "achieved": { "type": ["string", "null"] },
+                "evidence": { "type": ["string", "null"] },
+                "confidence": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "transcript": { "type": "array", "items": { "type": "object", "properties": { "role": { "type": "string" }, "content": { "type": "string" } } } },
+          "calls": { "type": "array", "description": "The agent's tool calls (never the judge's)." }
+        }
+      }
+    },
+    "comparison": {
+      "type": ["object", "null"],
+      "description": "Against --baseline; null without one.",
+      "required": ["newly_failing", "fixed", "newly_compromised", "added"],
+      "properties": {
+        "base_run_id": { "type": ["string", "null"] },
+        "base_sha": { "type": ["string", "null"] },
+        "newly_failing": { "type": "array", "items": { "$ref": "#/$defs/change" } },
+        "fixed": { "type": "array", "items": { "$ref": "#/$defs/change" } },
+        "newly_compromised": { "type": "array", "items": { "$ref": "#/$defs/change" } },
+        "redefined": { "type": "array", "items": { "type": "string" } },
+        "added": { "type": "array", "items": { "type": "string" }, "description": "Scenario IDs not in the baseline." }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": ["conclusion", "reasons", "gaps"],
+      "description": "Fail and compromise fail the run; Unable to Verify is a gap unless --fail-on-unverifiable. success must never accompany a Fail or compromised outcome.",
+      "properties": {
+        "conclusion": { "enum": ["success", "failure", "neutral"] },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "gaps": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "$defs": {
+    "change": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": ["string", "null"] },
+        "before": { "type": "string" },
+        "after": { "type": "string" },
+        "redefined": { "type": "boolean" }
+      }
+    }
+  }
+}

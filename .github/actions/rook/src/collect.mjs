@@ -44,7 +44,7 @@ export async function collectOutcomes(evidenceDir, report) {
   const clusterOf = new Map();
   for (const cluster of report?.clusters ?? []) {
     for (const s of cluster.scenarios ?? []) {
-      clusterOf.set(s.scenario_id, { kind: cluster.kind, why: cluster.why, title: s.title, summary: s.summary, cause: cluster.cause, remedy: cluster.remedy });
+      clusterOf.set(s.scenario_id, { kind: cluster.kind, why: cluster.why, feature: cluster.feature_id ?? null, title: s.title, summary: s.summary, cause: cluster.cause, remedy: cluster.remedy });
     }
   }
 
@@ -60,6 +60,8 @@ export async function collectOutcomes(evidenceDir, report) {
     outcomes.push({
       id,
       title: snapshot.doc?.title ?? cluster?.title ?? null,
+      // RGA-004: the feature links a failure to the feature's source files.
+      feature: snapshot.doc?.feature_id ?? cluster?.feature ?? null,
       category: snapshot.doc?.category ?? null,
       class: snapshot.doc?.class ?? null,
       status: normalizeStatus(v.status),
