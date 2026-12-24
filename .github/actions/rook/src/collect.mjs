@@ -11,6 +11,16 @@ function clip(text, max = MAX_TEXT) {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+/** Like clip, but keeps line breaks: a remedy can carry a suggested diff, which is unreadable flattened. */
+function clipBlock(text, max = 4000) {
+  if (typeof text !== 'string') return text ?? null;
+  const kept = text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (kept.length <= max) return kept;
+  const cut = `${kept.slice(0, max - 1)}…`;
+  // Cut inside a code fence: close it so the rest of the report still renders.
+  return (cut.match(/```/g) ?? []).length % 2 ? `${cut}\n\`\`\`` : cut;
+}
+
 /** Statuses are Pass, Fail and Unable to Verify; an older Partial reads as Unable to Verify. */
 export function normalizeStatus(status) {
   if (status === 'Pass' || status === 'Fail' || status === 'Unable to Verify') return status;
@@ -68,8 +78,8 @@ export async function collectOutcomes(evidenceDir, report) {
       compromised: v.compromised === true || cluster?.kind === 'compromised',
       unverifiable_reason: v.unverifiable_reason ?? null,
       summary: clip(v.summary ?? cluster?.summary ?? null),
-      cause: clip(cluster?.cause ?? null),
-      remedy: clip(cluster?.remedy ?? null),
+      cause: clip(cluster?.cause ?? null, 1500),
+      remedy: clipBlock(cluster?.remedy ?? null),
       snapshot_hash: snapshot.text ? createHash('sha256').update(snapshot.text).digest('hex') : null,
       // RGA-018: what was said and which tools ran, for the report. Redacted with the rest on publish.
       transcript,
