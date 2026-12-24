@@ -14,3 +14,7 @@ pr_suite: smoke
 require_approval: true
 # Only scenarios that pass on main and fail here fail the check.
 gate: regressions
+
+# Published releases open a sign-off issue and run this suite on the tag;
+# `@rook test release` on an issue runs it against main.
+release_suite: smoke
