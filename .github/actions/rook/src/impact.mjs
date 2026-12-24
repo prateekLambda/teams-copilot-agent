@@ -63,6 +63,18 @@ function within(file, root) {
 }
 
 /** Agents a set of changed files touches, each with the files that touched it. */
+// Tracks are relative to the agent's directory; `.` (or `./`) is the whole
+// directory. A track that climbs out of it (`../x`) or is absolute is ignored.
+function isTracked(agent, rel) {
+  if (rel === null) return false;
+  return agent.tracks.some((t) => {
+    const track = path.posix.normalize(t).replace(/\/$/, '');
+    if (track === '.') return true;
+    if (track === '..' || track.startsWith('../') || track.startsWith('/')) return false;
+    return rel === track || rel.startsWith(`${track}/`);
+  });
+}
+
 export function impactedAgents(agents, changedFiles) {
   const out = [];
   for (const agent of agents) {
@@ -70,14 +82,9 @@ export function impactedAgents(agents, changedFiles) {
     const reasons = [];
     for (const file of changedFiles) {
       const rel = within(file, agent.root);
-      if (rel === null) continue;
-      const inOwnTree = rel.startsWith(own) && rel.split('/')[5] === agent.id && rel.split('/')[4] === 'agents';
+      const inOwnTree = rel !== null && rel.startsWith(own) && rel.split('/')[5] === agent.id && rel.split('/')[4] === 'agents';
       const projectLevel = rel === '.mcp.json' || rel === '.testmuai/rook/settings.json';
-      const tracked = agent.tracks.some((t) => {
-        const track = t.replace(/\/$/, '');
-        return rel === track || rel.startsWith(`${track}/`);
-      });
-      if (inOwnTree || projectLevel || tracked) reasons.push(file);
+      if (inOwnTree || projectLevel || isTracked(agent, rel)) reasons.push(file);
     }
     if (reasons.length > 0) out.push({ ...agent, reasons });
   }

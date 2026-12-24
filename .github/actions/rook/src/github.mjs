@@ -121,6 +121,6 @@ export async function postToApp({ appUrl, audience, payload, env = process.env, 
   });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`Rook app rejected the results: ${response.status} ${text.slice(0, 300)}`);
+    throw Object.assign(new Error(`Rook app rejected the results: ${response.status} ${text.slice(0, 300)}`), { status: response.status });
   }
 }
