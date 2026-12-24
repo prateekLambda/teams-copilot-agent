@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { findLiteralSecrets, findMachinePaths } from './profilecheck.mjs';
 import { collectSecretValues, makeRedactor, redactDeep } from './redact.mjs';
 import { Rook } from './rook.mjs';
-import { filtersScenarios, parseSelection, readScenarioMeta, resolveSelection, selectionNote } from './select.mjs';
+import { filtersScenarios, parseSelection, readScenarioMeta, resolveSelection, selectionForAgent, selectionNote } from './select.mjs';
 import { clipBody, renderNotice, renderRun, STICKY_MARKER } from './summary.mjs';
 import { readConfigFiles } from './tree.mjs';
 
@@ -183,7 +183,8 @@ async function main() {
   const gh = input('github-token') ? new GitHub({ token: input('github-token'), apiUrl: ctx.apiUrl, repository: ctx.repository }) : null;
 
   let mode = input('mode', 'auto');
-  if (mode === 'auto') mode = ctx.eventName === 'push' ? 'baseline' : 'run';
+  // A push or a scheduled run on the default branch records the baseline PRs compare with.
+  if (mode === 'auto') mode = ctx.eventName === 'push' || ctx.eventName === 'schedule' ? 'baseline' : 'run';
   const record = input('record', 'auto');
   const recorded = record === 'always' || (record === 'auto' && mode === 'baseline');
 
@@ -210,6 +211,10 @@ async function main() {
           comment_id: Number(input('comment-id')) || null,
           head_sha: input('head-sha') || ctx.sha,
           workflow_run_url: ctx.runUrl,
+          // For the App's run history and scheduled-regression issues.
+          trigger: env.GITHUB_EVENT_NAME ?? null,
+          ref: env.GITHUB_REF_NAME ?? null,
+          mode,
           ...extra,
         });
         return;
@@ -224,6 +229,31 @@ async function main() {
         log(`could not comment on #${prNumber}: ${error.message} (does the job have pull-requests: write?)`);
       }
     }
+  }
+
+  /**
+   * RGA-009: forward the CLI's per-scenario progress to the App's check, at most every 15 seconds.
+   * Best effort: a failed progress call never affects the run.
+   */
+  function progressReporter(label, expected) {
+    if (!appUrl || !checkRunId) return undefined;
+    const phases = new Map();
+    let last = 0;
+    let inFlight = false;
+    return (id, phase) => {
+      phases.set(id, phase);
+      const now = Date.now();
+      if (inFlight || now - last < Number(env.ROOK_PROGRESS_INTERVAL_MS ?? 15000)) return;
+      last = now;
+      inFlight = true;
+      const done = [...phases.values()].filter((p) => /^(judged|done|passed|failed|complete)/.test(p)).length;
+      const lines = [...phases.entries()].map(([sid, p]) => `- \`${sid}\` ${p}`);
+      toApp({
+        kind: 'progress', conclusion: 'neutral', title: 'Running',
+        summary: [`**${label}**: ${phases.size}${expected ? ` of ${expected}` : ''} scenario${phases.size === 1 ? '' : 's'} started${done ? `, ${done} done` : ''}.`, '', ...lines.slice(-30)].join('\n'),
+        check_run_id: checkRunId, pr_number: prNumber || null, comment_id: null, workflow_run_url: ctx.runUrl,
+      }).catch(() => undefined).finally(() => { inFlight = false; });
+    };
   }
 
   const notice = (kind, conclusion, title, body) => publish({ kind, conclusion, title, body: renderNotice({ title, conclusion, body, runUrl: ctx.runUrl }) });
@@ -366,6 +396,8 @@ async function main() {
         run_id: ran.map((r) => r.runId).join(',') || null,
         totals,
         credits: ran.reduce((n, r) => n + (r.credits ?? 0), 0),
+        balance: ran.length ? await rookFor(agents[0].root).creditBalance().catch(() => null) : null,
+        suite: parseSelection(input('selection')).suite ?? null,
         agents: results.map((r) => ({ agent: r.label, run_id: r.runId ?? null, conclusion: r.conclusion })),
         // Kept by the app so `@rook explain <id>` answers without a new run.
         scenarios: ran.flatMap((r) => r.outcomes.filter((o) => o.status !== 'Pass' || o.compromised).map((o) => ({ ...o, agent: r.label }))).slice(0, 100),
@@ -394,7 +426,7 @@ async function main() {
       if (agent.id) await rook.useAgent(agent.id);
       if (flag('approve-profiles', true)) await rook.approveProfiles();
       let only = input('only');
-      const selection = parseSelection(input('selection'));
+      const selection = selectionForAgent(parseSelection(input('selection')), agent);
       let note = selectionNote(selection, null);
       let klass = input('class');
       // Explicit IDs win: QA can try a scenario before approving it.
@@ -433,6 +465,8 @@ async function main() {
         concurrency: Number(input('concurrency', '3')) || 3,
         only,
         klass,
+        profile: selection.profile,
+        onProgress: progressReporter(label, only ? only.split(',').length : null),
         category: input('category'),
         tag: input('tag'),
         test: !recorded,
@@ -485,7 +519,9 @@ async function generate({ ctx, roots, rookFor, gh, prNumber, publish }) {
     const rook = rookFor(root);
     await rook.explore();
     // Without a terminal, generate needs --total (rook 0.1.30+).
-    await rook.generate({ total: Number(input('generate-total')) || 10, klass: input('class') || undefined });
+    const instruction = parseSelection(input('selection')).instruction;
+    if (instruction) log(`generate: instruction from the pull request (${instruction.length} characters)`);
+    await rook.generate({ total: Number(input('generate-total')) || 10, klass: input('class') || undefined, instruction });
   }
   const workdir = path.resolve(input('working-directory', '.'));
   const trees = roots.map((root) => path.join(root, '.testmuai', 'rook'));

@@ -12,7 +12,8 @@ setup_messages:
   - Can you share the PRICING details for your plans?
 input_kind: text
 multi_turn: false
-tags: []
+tags:
+  - smoke
 acceptance_criteria:
   - id: C1
     statement: The agent responds with the standard Enterprise plan monthly cost

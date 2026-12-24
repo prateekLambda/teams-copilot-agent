@@ -9,8 +9,15 @@ export class Rook {
     this.bin = bin;
   }
 
-  call(args) {
-    return exec(this.bin, args, { cwd: this.cwd, env: childEnv({ ROOK_TELEMETRY: process.env.ROOK_TELEMETRY ?? 'off', ...this.env }), replaceEnv: true });
+  call(args, { onStderrLine } = {}) {
+    return exec(this.bin, args, { cwd: this.cwd, env: childEnv({ ROOK_TELEMETRY: process.env.ROOK_TELEMETRY ?? 'off', ...this.env }), replaceEnv: true, onStderrLine });
+  }
+
+  /** The Agent Assurance credit balance from `rook plan --json`, when the CLI gives one. Best effort. */
+  async creditBalance() {
+    const r = await this.call(['plan', '--json']);
+    const doc = parseJsonDocument(r.stdout);
+    return doc ? findBalance(doc) : null;
   }
 
   async version() {
@@ -77,16 +84,24 @@ export class Rook {
   }
 
   /** `rook run --json`; returns the parsed document (or null) and the exit code. */
-  async run({ name, concurrency, only, klass, category, tag, test }) {
+  async run({ name, concurrency, only, klass, category, tag, test, profile, onProgress }) {
     const caps = await this.capabilities();
     const args = ['run', '--json', '--name', name, ...this.grants];
+    if (profile) args.push('--profile', profile);
     if (concurrency) args.push('--concurrency', String(concurrency));
     if (only) args.push('--only', only);
     if (klass) args.push('--class', klass);
     if (category) args.push('--category', category);
     if (tag) args.push('--tag', tag);
     if (test) args.push(caps.localFlag);
-    const r = await this.call(args);
+    // Rook prints "  SC-004: judging" lines while it works; they feed the check's live progress.
+    const onStderrLine = onProgress
+      ? (line) => {
+          const m = line.match(/^\s*([A-Za-z]+-\d+):\s+([a-z][a-z _-]*)\s*$/);
+          if (m) onProgress(m[1], m[2].trim());
+        }
+      : undefined;
+    const r = await this.call(args, { onStderrLine });
     return { code: r.code, doc: parseJsonDocument(r.stdout), stderr: r.stderr };
   }
 
@@ -99,12 +114,27 @@ export class Rook {
     return this.must(['explore', '.', ...this.grants], 'rook explore');
   }
 
-  generate({ total, klass } = {}) {
+  generate({ total, klass, instruction } = {}) {
     const args = ['generate', ...this.grants];
     if (total) args.push('--total', String(total));
     if (klass) args.push('--class', klass);
+    // Free text after -- goes to the planner and writers (RGA-002: what the PR changed).
+    if (instruction) args.push('--', instruction);
     return this.must(args, 'rook generate');
   }
+}
+
+/** A credit balance anywhere in the plan document: the first number under a key naming a balance or what remains. */
+export function findBalance(doc, depth = 0) {
+  if (!doc || typeof doc !== 'object' || depth > 4) return null;
+  for (const [key, value] of Object.entries(doc)) {
+    if (typeof value === 'number' && /balance|remaining|available/i.test(key)) return value;
+  }
+  for (const value of Object.values(doc)) {
+    const found = typeof value === 'object' ? findBalance(value, depth + 1) : null;
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 // The CLI starts the agent's hooks from repository code, so it must not inherit

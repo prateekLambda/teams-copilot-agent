@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
  * back as exit code 127 so callers handle every outcome in one place.
  * stderr is mirrored to the job log (GitHub masks registered secrets there).
  */
-export function exec(cmd, args, { cwd, env, input, echoStderr = true, replaceEnv = false } = {}) {
+export function exec(cmd, args, { cwd, env, input, echoStderr = true, replaceEnv = false, onStderrLine } = {}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -23,9 +23,22 @@ export function exec(cmd, args, { cwd, env, input, echoStderr = true, replaceEnv
     child.stdout.on('data', (chunk) => {
       stdout += chunk;
     });
+    let pending = '';
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
       if (echoStderr) process.stderr.write(chunk);
+      if (onStderrLine) {
+        pending += chunk;
+        const lines = pending.split(/\r?\n/);
+        pending = lines.pop() ?? '';
+        for (const line of lines) {
+          try {
+            onStderrLine(line);
+          } catch {
+            // a progress callback never breaks the run
+          }
+        }
+      }
     });
     child.on('error', (error) => {
       resolve({ code: 127, stdout, stderr: `${stderr}${error}` });

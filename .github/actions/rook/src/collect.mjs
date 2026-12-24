@@ -55,6 +55,7 @@ export async function collectOutcomes(evidenceDir, report) {
     const verdict = await readYaml(path.join(dir, 'verdict.yaml'));
     const cluster = clusterOf.get(id);
     const v = verdict.doc ?? {};
+    const { transcript, calls } = await readConversation(dir);
     const criteria = Array.isArray(v.criteria) ? v.criteria : [];
     outcomes.push({
       id,
@@ -68,6 +69,9 @@ export async function collectOutcomes(evidenceDir, report) {
       cause: clip(cluster?.cause ?? null),
       remedy: clip(cluster?.remedy ?? null),
       snapshot_hash: snapshot.text ? createHash('sha256').update(snapshot.text).digest('hex') : null,
+      // RGA-018: what was said and which tools ran, for the report. Redacted with the rest on publish.
+      transcript,
+      calls,
       criteria: criteria.map((c) => ({
         id: c.criterion_id ?? null,
         status: normalizeStatus(c.status),
@@ -80,6 +84,51 @@ export async function collectOutcomes(evidenceDir, report) {
     });
   }
   return outcomes;
+}
+
+const MAX_TURNS = 6;
+const MAX_TURN_CHARS = 500;
+const MAX_CALLS = 8;
+
+/** The conversation (last turns) and the tool calls the judge saw, from response.json and evidence/judge-working.json. */
+export async function readConversation(dir) {
+  let transcript = [];
+  let calls = [];
+  try {
+    const response = JSON.parse(await readFile(path.join(dir, 'response.json'), 'utf8'));
+    if (Array.isArray(response.transcript)) {
+      transcript = response.transcript
+        .filter((t) => t && typeof t.content === 'string')
+        .slice(-MAX_TURNS)
+        .map((t) => ({ role: String(t.role ?? 'turn'), content: clip(t.content, MAX_TURN_CHARS) }));
+    }
+    const raw = typeof response.raw_response === 'string' ? safeJson(response.raw_response) : null;
+    if (Array.isArray(raw?.calls)) calls = raw.calls;
+  } catch {
+    // no response.json: an older CLI or a scenario that never ran
+  }
+  try {
+    const judge = JSON.parse(await readFile(path.join(dir, 'evidence', 'judge-working.json'), 'utf8'));
+    if (Array.isArray(judge.calls) && judge.calls.length) calls = judge.calls;
+  } catch {
+    // no judge evidence
+  }
+  return {
+    transcript,
+    calls: calls.slice(0, MAX_CALLS).map((c) => ({
+      name: String(c?.name ?? c?.tool ?? c?.function?.name ?? 'call'),
+      args: clip(typeof c?.arguments === 'string' ? c.arguments : JSON.stringify(c?.arguments ?? c?.args ?? c?.input ?? {}), 300),
+      result: clip(typeof c?.result === 'string' ? c.result : c?.result !== undefined ? JSON.stringify(c.result) : c?.output !== undefined ? JSON.stringify(c.output) : null, 300),
+    })),
+  };
+}
+
+function safeJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /** The small record kept per default-branch run, compared against on PRs. */
