@@ -1,5 +1,6 @@
 import { appendFile, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { testmuLink } from './testmu.mjs';
 import { checkCi } from './ci.mjs';
 import { collectOutcomes, toBaseline } from './collect.mjs';
 import { compare } from './compare.mjs';
@@ -417,6 +418,9 @@ async function main() {
         headline: single?.headline ?? null,
         selection_note: results.map((r) => (r.note ? (single ? r.note : `${r.label}: ${r.note}`) : null)).filter(Boolean).join(' · ') || null,
         fail_on_unverifiable: flag('fail-on-unverifiable', false),
+        // The run on TestMu AI (recorded runs) or the agent's runs there: PR runs stay on the runner.
+        testmu_url: single?.testmu?.url ?? null,
+        testmu_label: single?.testmu?.label ?? null,
         runnable: ran.length && ran.every((r) => typeof r.runnable === 'number') ? ran.reduce((n, r) => n + r.runnable, 0) : null,
       },
     });
@@ -537,7 +541,8 @@ async function main() {
         decision = decide(rep, { failOnUnverifiable: flag('fail-on-unverifiable', false) });
         comparison = mode === 'run' ? compare(await readBaseline(baselineDir, key), outcomes) : null;
       }
-      const args = { report: rep, runCredits: credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded, note, baseRef: input('base-ref') || ctx.baseRef || null };
+      const testmu = await testmuLink(evidenceDir, env.ROOK_CLOUD_URL || 'https://rook.lambdatest.com');
+      const args = { report: rep, runCredits: credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded, note, baseRef: input('base-ref') || ctx.baseRef || null, testmuUrl: testmu?.url ?? null, testmuLabel: testmu?.label ?? null };
       // For the App's comment: "Why these 6 of 14 scenarios".
       const runnable = mode === 'run' ? ((await rook.runnableScenarioIds().catch(() => null))?.length ?? null) : null;
 
@@ -556,6 +561,7 @@ async function main() {
         conclusion: decision.conclusion,
         title: headline(rep.totals),
         headline: typeof rep.headline === 'string' ? rep.headline : null,
+        testmu,
         note: note || null,
         runnable,
         body: renderRun(args),
@@ -628,3 +634,4 @@ main()
     await setOutput('conclusion', 'failure');
     process.exitCode = 1;
   });
+
