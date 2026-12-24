@@ -537,7 +537,7 @@ async function main() {
         decision = decide(rep, { failOnUnverifiable: flag('fail-on-unverifiable', false) });
         comparison = mode === 'run' ? compare(await readBaseline(baselineDir, key), outcomes) : null;
       }
-      const args = { report: rep, runCredits: credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded, note };
+      const args = { report: rep, runCredits: credits, decision, outcomes, comparison, runUrl: ctx.runUrl, agentLabel: label, recorded, note, baseRef: input('base-ref') || ctx.baseRef || null };
       // For the App's comment: "Why these 6 of 14 scenarios".
       const runnable = mode === 'run' ? ((await rook.runnableScenarioIds().catch(() => null))?.length ?? null) : null;
 
