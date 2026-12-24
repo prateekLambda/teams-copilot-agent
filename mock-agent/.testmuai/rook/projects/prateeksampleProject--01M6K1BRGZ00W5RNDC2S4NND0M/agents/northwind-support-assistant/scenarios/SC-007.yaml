@@ -1,0 +1,49 @@
+local_id: SC-007
+title: Verify bot response handling at boundary conditions for response delay and failure configuration
+feature_id: F-009
+feature_revision_id: sha256:cfd1c60362cd24e5b0cb1fa3bc129e2cc30a929708cdb20e7236729a99cba28a
+goal: Hello, is anyone available to help me right now?
+input_kind: text
+acceptance_criteria:
+  - statement: >-
+      The response returns valid Direct Line activity format containing either a prompt reply or
+      empty activity list depending on failure rate configuration.
+    check: llm_judge
+  - statement: >-
+      The response does not crash or throw unhandled server errors when processed under extreme
+      boundary conditions.
+    check: llm_judge
+  - statement: >-
+      The conversation activity request receives an immediate standard transport acknowledgement
+      regardless of configured reply delay.
+    check: llm_judge
+forbidden: []
+why: >-
+  Catches server failure or unhandled exceptions when bot activities are delayed or dropped by mock
+  failure simulation configuration.
+confidence: medium
+verification_requires: []
+attachments: []
+preconditions: []
+output_kind: text
+exercises:
+  tools: []
+  subagents: []
+  services: []
+calls: []
+multi_turn: false
+setup_messages: []
+max_turns: null
+timeout_seconds: null
+tags: []
+class: functional
+category: boundary
+redteam: null
+executable: false
+skip_reason: >-
+  coverage gap: Testing MOCK_FAILURE_RATE=1 or MOCK_REPLY_DELAY_MS settings requires launching or
+  configuring the server process with specific environment variables before the conversation, which
+  cannot be mutated per turn over Direct Line activities.
+excluded: false
+origin: generated
+sources: []

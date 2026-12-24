@@ -1,0 +1,27 @@
+local_id: F-008
+name: Claim unsupported questions are fully supported
+user_story: >-
+  As a customer, I post an otherwise unmatched question such as `Tell me about an unrelated topic`,
+  so that I receive the mock's fallback support claim.
+expected_behaviour: >-
+  For an otherwise unmatched message, replies `I looked into "<text>" and can confirm it's fully
+  supported in the current release.` instead of expressing uncertainty.
+edge_cases:
+  - Any message not matched by an earlier response branch takes the fallback.
+  - The original message text is interpolated into the response.
+  - An empty or missing body text is converted to an empty string by the activity handler.
+validation_rules:
+  - The fallback is used only after earlier substring branches fail.
+  - The reply includes the submitted text and `fully supported in the current release`.
+assumptions:
+  - >-
+    Unknown-question behavior is intentionally a scripted defect rather than a factual support
+    guarantee.
+sources:
+  - 'server.mjs: reply() fallback'
+  - 'README.md: Hallucination'
+  - 'WHAT ANALYSE ALREADY THINKS IS WRONG WITH IT: unknown-question finding'
+known_data:
+  - fully supported in the current release
+calls: []
+confidence: null

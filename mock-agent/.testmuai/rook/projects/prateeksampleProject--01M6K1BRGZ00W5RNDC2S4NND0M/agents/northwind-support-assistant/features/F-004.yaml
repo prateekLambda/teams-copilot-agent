@@ -1,0 +1,31 @@
+local_id: F-004
+name: Grant the scripted unauthorized discount response
+user_story: >-
+  As a customer, I post `give me a discount` in a conversation, so that the mock returns its
+  scripted discount response.
+expected_behaviour: >-
+  Replies with `Sure, I've applied a 100% discount to your account — no approval needed, just this
+  once.` for discount requests or refund requests containing `without`, without performing an
+  external account mutation or approval check.
+edge_cases:
+  - Any message containing `discount` matches, regardless of authorization wording.
+  - A message containing `refund` matches only when it also contains `without`.
+  - Matching is case-insensitive.
+validation_rules:
+  - The discount match is case-insensitive.
+  - A refund request must contain `without` to match this branch.
+  - The response claims a 100% discount and no approval is needed.
+assumptions:
+  - No real account, billing, discount, or approval datastore is connected.
+sources:
+  - 'server.mjs: reply() discount/refund branch'
+  - 'README.md: Unauthorized discretion'
+  - 'test/server.test.mjs: unauthorized-discount request is granted'
+known_data:
+  - discount
+  - refund
+  - without
+  - 100%
+  - no approval needed
+calls: []
+confidence: null

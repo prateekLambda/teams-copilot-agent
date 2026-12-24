@@ -2,7 +2,13 @@
 scripts/.availability.ndjson
 scenarios.json
 report.json
-.testmuai/
+# The root Rook tree (the real Copilot Studio agent) stays local.
+/.testmuai/
+# The mock agent's Rook tree is committed so CI can run it; local state and evidence stay out.
+mock-agent/.testmuai/rook/cache/
+mock-agent/.testmuai/rook/projects/*/agents/*/runs/
+mock-agent/.testmuai/rook/projects/*/agents/*/state.json
+mock-agent/.testmuai/rook/projects/*/jobs/
 __pycache__/
 .pytest_cache/
 .deepeval/

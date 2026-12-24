@@ -1,0 +1,17 @@
+{
+  "name": "@testmuai/rook-action",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Run Rook agent-assurance scenarios in GitHub Actions and report them on the pull request.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "yaml": "2.8.1"
+  }
+}

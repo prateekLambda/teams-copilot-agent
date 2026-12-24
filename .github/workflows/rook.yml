@@ -1,0 +1,81 @@
+name: rook
+
+# Started by the Rook GitHub App on PRs that change the agent and on @rook
+# commands; pushes to main record the baseline that PRs compare with.
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { default: run }
+      pr_number: { default: "" }
+      check_run_id: { default: "" }
+      head_sha: { default: "" }
+      head_ref: { default: "" }
+      base_ref: { default: "" }
+      agents: { default: "" }
+      only: { default: "" }
+      class: { default: "" }
+      comment_id: { default: "" }
+      generate_total: { default: "" }
+  push:
+    branches: [main]
+    paths: [mock-agent/**]
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: rook-${{ inputs.pr_number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rook:
+    if: inputs.mode != 'generate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: rook
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 22
+
+      # The agent under test: the Direct Line mock on :9120 with its CRM backend on :9130.
+      # No model and no credentials; its writes go to an in-memory CRM.
+      - name: Start the mock Copilot agent
+        working-directory: mock-agent
+        run: |
+          nohup npm start > "$RUNNER_TEMP/mock-agent.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null http://127.0.0.1:9120/ && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/mock-agent.log"; exit 1
+
+      - uses: ./.github/actions/rook
+        with:
+          mode: ${{ inputs.mode || 'auto' }}
+          pr-number: ${{ inputs.pr_number }}
+          check-run-id: ${{ inputs.check_run_id }}
+          head-sha: ${{ inputs.head_sha }}
+          base-ref: ${{ inputs.base_ref }}
+          agents: ${{ inputs.agents }}
+          only: ${{ inputs.only }}
+          class: ${{ inputs.class }}
+          comment-id: ${{ inputs.comment_id }}
+          app-url: ${{ vars.ROOK_APP_URL }}
+          fail-job: false
+          max-scenarios: 10
+          # The agent is a local mock with fictional data, reviewed for this sample.
+          approve-tool-calls: true
+        env:
+          LT_USERNAME: ${{ secrets.LT_USERNAME }}
+          LT_ACCESS_KEY: ${{ secrets.LT_ACCESS_KEY }}
+
+      - name: Mock agent log
+        if: always()
+        run: tail -n 200 "$RUNNER_TEMP/mock-agent.log" || true

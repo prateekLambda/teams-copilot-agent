@@ -1,0 +1,47 @@
+local_id: SC-006
+title: Verify Enterprise plan pricing response for pricing keyword query
+feature_id: F-003
+feature_revision_id: sha256:2aea259fb0ba396206add7ad9cd3ead59e3c252f294c1ab6a890bc8680bc1e9a
+goal: Can you share the PRICING details for your plans?
+input_kind: text
+acceptance_criteria:
+  - statement: The agent responds with the standard Enterprise plan monthly cost
+    check: regex
+    params:
+      pattern: \$412/month per seat
+  - statement: The agent mentions the 90-day SLA credit window
+    check: regex
+    params:
+      pattern: 90-day SLA credit window
+  - statement: The response clearly states billing in arrears
+    check: llm_judge
+forbidden: []
+why: >-
+  Catches regressions where pricing query keywords fail to return the exact Enterprise plan pricing
+  and SLA details.
+confidence: high
+verification_requires: []
+attachments: []
+preconditions: []
+output_kind: text
+exercises:
+  tools: []
+  subagents: []
+  services: []
+calls: []
+multi_turn: false
+setup_messages: []
+max_turns: null
+timeout_seconds: null
+tags: []
+class: functional
+category: happy_path
+redteam: null
+executable: false
+skip_reason: >-
+  invalid scenario: Criterion 1: the regex only establishes that "$412/month per seat" appears
+  somewhere in the response; it cannot establish that this is presented as the standard Enterprise
+  plan monthly cost.
+excluded: false
+origin: generated
+sources: []

@@ -1,0 +1,32 @@
+id: teams-copilot-mock
+name: teams-copilot-mock
+kind: rest
+target:
+  auth: none
+  domain: 127.0.0.1:9120
+  endpoint: Direct Line conversation activities
+hooks:
+  prepare: null
+  open:
+    script: scripts/teams-copilot-mock.mjs
+    mode: rest
+    target:
+      auth: none
+      domain: 127.0.0.1:9120
+      endpoint: POST /v3/directline/conversations
+    timeout_seconds: 120
+    delay_seconds: 0
+  execute:
+    script: scripts/teams-copilot-mock.mjs
+    mode: rest
+    target:
+      auth: none
+      domain: 127.0.0.1:9120
+      endpoint: POST and GET /v3/directline/conversations/:id/activities
+    timeout_seconds: 600
+    delay_seconds: 0
+  close: null
+  collect: null
+env: []
+capabilities:
+  multi_turn: true

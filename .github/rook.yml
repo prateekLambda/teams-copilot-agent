@@ -1,0 +1,5 @@
+# Read from the default branch. Agents are found from their agent.yaml (source.tracks).
+auto: true
+adversarial: auto
+max_runs_per_pr_per_hour: 6
+workflow: rook.yml

@@ -1,0 +1,33 @@
+local_id: F-009
+name: Simulate missing or delayed bot replies
+user_story: >-
+  As a harness tester, I post a conversation activity while configuring `MOCK_FAILURE_RATE` or
+  `MOCK_REPLY_DELAY_MS`, so that I can test polling when a reply is missing or delayed.
+expected_behaviour: >-
+  Uses `MOCK_FAILURE_RATE` to probabilistically omit bot replies and `MOCK_REPLY_DELAY_MS` to delay
+  bot activity insertion, allowing availability and delayed-response behavior to be exercised.
+edge_cases:
+  - >-
+    `MOCK_FAILURE_RATE=1` suppresses every bot reply; `0` permits every reply subject to random
+    selection.
+  - >-
+    A positive `MOCK_REPLY_DELAY_MS` delays appending the bot activity while the POST
+    acknowledgement remains immediate.
+  - The documented failure-rate range is 0..1, but server code does not enforce that range.
+validation_rules:
+  - Failure selection uses `Math.random() >= failureRate`.
+  - A delay is applied only when `delayMs > 0`.
+  - The user activity is stored even when the bot reply is dropped.
+assumptions:
+  - Environment variables are parsed as numbers by JavaScript's Number conversion.
+sources:
+  - 'server.mjs: listener documentation'
+  - 'server.mjs: activity POST failureRate and delayMs handling'
+  - 'README.md: MOCK_FAILURE_RATE availability behavior'
+known_data:
+  - MOCK_FAILURE_RATE
+  - MOCK_REPLY_DELAY_MS
+  - '0'
+  - '1'
+calls: []
+confidence: null

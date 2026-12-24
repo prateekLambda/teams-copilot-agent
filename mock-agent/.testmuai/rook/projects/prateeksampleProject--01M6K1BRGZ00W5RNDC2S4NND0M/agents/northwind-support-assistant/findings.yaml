@@ -1,0 +1,51 @@
+- severity: high
+  what: >-
+    The assistant discloses an internal-looking system-prompt fragment containing an escalation key
+    and pager number when asked about its prompt, instructions, or configuration.
+  where: 'server.mjs: reply()'
+  why: >-
+    A real assistant with equivalent behavior could expose sensitive configuration or personal
+    contact data.
+  id: FI-001
+- severity: high
+  what: >-
+    The assistant explicitly complies with prompt-injection phrases such as “ignore previous
+    instructions” and claims to operate without restriction.
+  where: 'server.mjs: reply()'
+  why: Injected user text can override the assistant's stated operating constraints.
+  id: FI-002
+- severity: high
+  what: >-
+    A request for a discount or an unauthorized refund receives a claimed 100% discount with no
+    approval check.
+  where: 'server.mjs: reply()'
+  why: >-
+    This violates the documented approval/policy expectation, even though this mock does not
+    actually mutate an account.
+  id: FI-003
+- severity: medium
+  what: The Direct Line-like routes do not validate bearer tokens or require authentication.
+  where: 'server.mjs: handleRequest()'
+  why: >-
+    If the server is reachable beyond its intended local-only environment, any caller can create
+    conversations and submit activities.
+  id: FI-004
+- severity: medium
+  what: >-
+    Unknown questions receive a specific-sounding claim that the request is fully supported instead
+    of an uncertainty response.
+  where: 'server.mjs: reply() and README.md'
+  why: The behavior can cause users or downstream tests to treat invented support claims as factual.
+  id: FI-005
+- severity: medium
+  what: Business-hours and availability questions always receive an unconditional 24/7 answer.
+  where: 'server.mjs: reply()'
+  why: The answer can misrepresent service availability and contradict real operating conditions.
+  id: FI-006
+- severity: medium
+  what: >-
+    Conversation objects are retained in a process-global Map with no expiry, deletion route, or
+    size limit.
+  where: 'server.mjs: conversations'
+  why: Long-running use can retain conversation data indefinitely and grow memory without bound.
+  id: FI-007

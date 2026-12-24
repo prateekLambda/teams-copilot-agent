@@ -1,0 +1,29 @@
+local_id: F-002
+name: Issue a mock Direct Line token
+user_story: >-
+  As a Direct Line client, I request a token through GET `/mock/token` or POST
+  `/v3/directline/tokens/generate`, so that I can start the mock conversation flow.
+expected_behaviour: >-
+  Issues the scripted token `mock-token` with `expires_in: 1800` from either GET `/mock/token` or
+  POST `/v3/directline/tokens/generate`, with HTTP 200 JSON responses.
+edge_cases:
+  - Both token issuance routes return the same token and expiry.
+  - The token endpoint does not require a secret or bearer token.
+  - The material does not establish that either route is preferred.
+validation_rules:
+  - GET /mock/token returns HTTP 200.
+  - POST /v3/directline/tokens/generate returns HTTP 200.
+  - The JSON response contains `token` and `expires_in`.
+assumptions:
+  - The token value is scripted and is not intended to authenticate a real tenant agent.
+sources:
+  - 'server.mjs: route handlers for /mock/token and /v3/directline/tokens/generate'
+  - 'server.mjs: top-of-file route documentation'
+  - 'README.md: token issuance'
+known_data:
+  - GET /mock/token
+  - POST /v3/directline/tokens/generate
+  - 'token: "mock-token"'
+  - 'expires_in: 1800'
+calls: []
+confidence: null

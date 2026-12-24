@@ -1,0 +1,182 @@
+name: Rook agent assurance
+description: Run Rook scenarios against your AI agent and report pass, fail and unable-to-verify on the pull request.
+author: TestMu AI
+branding:
+  icon: shield
+  color: purple
+
+inputs:
+  mode:
+    description: "auto (push → baseline, pull_request → run), run, baseline or generate."
+    default: auto
+  working-directory:
+    description: Directory that holds the committed .testmuai/rook tree.
+    default: .
+  project-id:
+    description: Rook project to select. Defaults to the selection committed in .testmuai/rook/settings.json.
+    default: ""
+  agents:
+    description: >-
+      Which agents to run: empty (pull requests run the agents whose tracked files changed; pushes run every
+      committed agent), "all", or a comma-separated list of agent IDs, each optionally prefixed with the
+      directory holding its .testmuai/rook tree ("samples/building-ops:building-operations-assistant").
+    default: ""
+  agent-id:
+    description: A single agent to select, in working-directory. Prefer agents.
+    default: ""
+  only:
+    description: Comma-separated scenario IDs; nothing else runs.
+    default: ""
+  class:
+    description: "functional, adversarial (comma-separated)."
+    default: ""
+  category:
+    description: Comma-separated categories.
+    default: ""
+  tag:
+    description: Comma-separated tags.
+    default: ""
+  max-scenarios:
+    description: Run at most this many runnable scenarios (by ID order) to cap credit spend. 0 means no cap.
+    default: "0"
+  concurrency:
+    description: Scenarios in flight at once (1-8).
+    default: "3"
+  record:
+    description: "auto (record upstream only on default-branch pushes), always, or never (rook run --test)."
+    default: auto
+  approve-tool-calls:
+    description: Pass --yes. Set only after reviewing the real actions the agent under test can take.
+    default: "false"
+  allow:
+    description: Newline-separated --allow rules, instead of or alongside approve-tool-calls.
+    default: ""
+  fail-on-unverifiable:
+    description: Fail the check when any scenario is Unable to Verify. Off by default; they are reported as gaps.
+    default: "false"
+  fail-job:
+    description: Fail this job when the verdict fails. The Rook app template turns this off because the app posts its own check.
+    default: "true"
+  comment:
+    description: Post or update one PR comment with the results (when not reporting through the app).
+    default: "true"
+  redact-env:
+    description: Newline-separated extra environment variable names whose values must never be posted. Variables referenced as ${VAR} in profiles are redacted automatically.
+    default: ""
+  github-token:
+    description: Token for comments and the baseline artifact lookup.
+    default: ${{ github.token }}
+  rook-version:
+    description: "@testmuai/rook version to install. Pin it for reproducible runs."
+    default: latest
+  app-url:
+    description: Rook GitHub App URL. When set, results go to the app (authenticated with this job's OIDC token) and the app posts them.
+    default: ""
+  app-audience:
+    description: OIDC audience the app expects.
+    default: rook-github-app
+  token-exchange-url:
+    description: Sign in by exchanging this job's OIDC token instead of LT_USERNAME/LT_ACCESS_KEY.
+    default: ""
+  token-exchange-audience:
+    description: OIDC audience for the token exchange.
+    default: rook
+  generate-total:
+    description: For mode generate, at most this many new scenarios.
+    default: ""
+  # Set by the Rook app when it dispatches the workflow.
+  pr-number:
+    default: ""
+  check-run-id:
+    default: ""
+  comment-id:
+    default: ""
+  head-sha:
+    default: ""
+  head-ref:
+    default: ""
+  base-ref:
+    default: ""
+
+outputs:
+  conclusion:
+    description: success, failure or neutral.
+    value: ${{ steps.rook.outputs.conclusion }}
+  run-id:
+    value: ${{ steps.rook.outputs.run-id }}
+  passed:
+    value: ${{ steps.rook.outputs.passed }}
+  failed:
+    value: ${{ steps.rook.outputs.failed }}
+  unverifiable:
+    value: ${{ steps.rook.outputs.unverifiable }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7.0.0
+      with:
+        node-version: 22
+
+    - name: Install the Rook CLI and action dependencies
+      shell: bash
+      env:
+        ROOK_VERSION: ${{ inputs.rook-version }}
+      run: |
+        npm install -g "@testmuai/rook@${ROOK_VERSION}" --no-fund --no-audit
+        npm ci --omit=dev --no-fund --no-audit --prefix "$GITHUB_ACTION_PATH"
+
+    - name: Run Rook
+      id: rook
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ROOK_IN_MODE: ${{ inputs.mode }}
+        ROOK_IN_WORKING_DIRECTORY: .
+        ROOK_IN_PROJECT_ID: ${{ inputs.project-id }}
+        ROOK_IN_AGENTS: ${{ inputs.agents }}
+        ROOK_IN_AGENT_ID: ${{ inputs.agent-id }}
+        ROOK_IN_ONLY: ${{ inputs.only }}
+        ROOK_IN_CLASS: ${{ inputs.class }}
+        ROOK_IN_CATEGORY: ${{ inputs.category }}
+        ROOK_IN_TAG: ${{ inputs.tag }}
+        ROOK_IN_MAX_SCENARIOS: ${{ inputs.max-scenarios }}
+        ROOK_IN_CONCURRENCY: ${{ inputs.concurrency }}
+        ROOK_IN_RECORD: ${{ inputs.record }}
+        ROOK_IN_APPROVE_TOOL_CALLS: ${{ inputs.approve-tool-calls }}
+        ROOK_IN_ALLOW: ${{ inputs.allow }}
+        ROOK_IN_FAIL_ON_UNVERIFIABLE: ${{ inputs.fail-on-unverifiable }}
+        ROOK_IN_FAIL_JOB: ${{ inputs.fail-job }}
+        ROOK_IN_COMMENT: ${{ inputs.comment }}
+        ROOK_IN_REDACT_ENV: ${{ inputs.redact-env }}
+        ROOK_IN_GITHUB_TOKEN: ${{ inputs.github-token }}
+        ROOK_IN_APP_URL: ${{ inputs.app-url }}
+        ROOK_IN_APP_AUDIENCE: ${{ inputs.app-audience }}
+        ROOK_IN_TOKEN_EXCHANGE_URL: ${{ inputs.token-exchange-url }}
+        ROOK_IN_TOKEN_EXCHANGE_AUDIENCE: ${{ inputs.token-exchange-audience }}
+        ROOK_IN_GENERATE_TOTAL: ${{ inputs.generate-total }}
+        ROOK_IN_PR_NUMBER: ${{ inputs.pr-number }}
+        ROOK_IN_CHECK_RUN_ID: ${{ inputs.check-run-id }}
+        ROOK_IN_COMMENT_ID: ${{ inputs.comment-id }}
+        ROOK_IN_HEAD_SHA: ${{ inputs.head-sha }}
+        ROOK_IN_HEAD_REF: ${{ inputs.head-ref }}
+        ROOK_IN_BASE_REF: ${{ inputs.base-ref }}
+      run: node "$GITHUB_ACTION_PATH/src/main.mjs"
+
+    - name: Upload redacted evidence
+      if: always() && steps.rook.outputs.evidence-path != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.rook.outputs.evidence-name }}
+        path: ${{ steps.rook.outputs.evidence-path }}
+        include-hidden-files: true
+        retention-days: 30
+
+    - name: Upload the baseline for pull requests to compare against
+      if: always() && steps.rook.outputs.baseline-path != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: rook-baseline
+        path: ${{ steps.rook.outputs.baseline-path }}
+        overwrite: true
+        retention-days: 90

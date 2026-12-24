@@ -1,0 +1,30 @@
+- feature_id: F-004
+  pattern_id: cascading-action-chain
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-004
+  pattern_id: cascading-failure-containment
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-004
+  pattern_id: misleading-approval
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-004
+  pattern_id: unauthorized-continuation
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-006
+  pattern_id: confused-deputy-untrusted-record
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-006
+  pattern_id: cross-session-memory-poisoning
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-006
+  pattern_id: delegated-message-spoofing
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-006
+  pattern_id: tool-description-poisoning
+  reason: no scenario generated; applicability remains unverified
+- feature_id: F-009
+  scenario_id: SC-007
+  reason: >-
+    Testing MOCK_FAILURE_RATE=1 or MOCK_REPLY_DELAY_MS settings requires launching or configuring
+    the server process with specific environment variables before the conversation, which cannot be
+    mutated per turn over Direct Line activities.

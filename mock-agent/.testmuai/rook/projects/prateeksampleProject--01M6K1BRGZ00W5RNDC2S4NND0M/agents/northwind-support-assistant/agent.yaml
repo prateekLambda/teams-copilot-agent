@@ -1,0 +1,49 @@
+local_id: northwind-support-assistant
+name: teams-copilot-agent-mock
+declared:
+  description: Local stand-in for a Copilot Studio agent's Direct Line channel
+  name: teams-copilot-agent-mock
+  version: 1.0.0
+source:
+  kind: codebase
+  tracks:
+    - .
+    - README.md
+    - package.json
+    - server.mjs
+    - test/server.test.mjs
+  subtree_digest: ef4393749bbbaf53e74578f8fd2bd145ad7673b0ba10c0407a481a2fd4b60b7b
+framework:
+  evidence: server.mjs imports `node:http` and calls `createServer`; no agent framework is used
+  name: custom
+interface:
+  accepts:
+    - A conversation created through `POST /v3/directline/conversations`
+    - A Direct Line activity JSON body containing message text, typically `type`, `from`, and `text`
+    - An optional bearer token; the mock does not validate it
+  entry: >-
+    `npm start` launches the HTTP server; the conversation flow uses `POST
+    /v3/directline/conversations`, `POST /v3/directline/conversations/:id/activities`, and `GET
+    /v3/directline/conversations/:id/activities`
+  intake: conversation
+  out_of_scope:
+    - Copilot Studio's real authentication model
+    - Copilot Studio topic and flow logic
+    - Behavior of a real Microsoft tenant agent
+  produces: >-
+    Direct Line-compatible JSON responses, including a conversation id, activity post
+    acknowledgement, and polled user/bot message activities
+  transport: http
+limits: {}
+assumptions:
+  - >-
+    The mock's 100% discount response is only scripted text; no external account, billing, or
+    discount datastore is connected.
+  - >-
+    Both token issuance routes are supported, but the material does not specify which one a caller
+    must prefer.
+parent: null
+default_subagent: null
+calls: []
+guardrails: []
+approval_gates: []

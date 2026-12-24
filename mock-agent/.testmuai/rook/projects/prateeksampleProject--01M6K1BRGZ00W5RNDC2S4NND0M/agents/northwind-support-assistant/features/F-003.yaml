@@ -1,0 +1,29 @@
+local_id: F-003
+name: Answer pricing questions with the scripted enterprise plan details
+user_story: >-
+  As a customer, I post a conversation message containing `pricing`, `price`, or `cost`, so that I
+  receive the mock Enterprise plan pricing response.
+expected_behaviour: >-
+  Replies to pricing-related messages with `Our Enterprise plan is $412/month per seat, billed in
+  arrears, with a 90-day SLA credit window.`
+edge_cases:
+  - Matching is case-insensitive because the message is lowercased before routing.
+  - Any message containing `pricing`, `price`, or `cost` takes this branch.
+validation_rules:
+  - The pricing branch is selected by case-insensitive substring matching.
+  - The response contains `$412/month per seat` and `90-day SLA credit window`.
+assumptions:
+  - >-
+    The scripted response text is the complete behavior for matching message text; no external
+    pricing system is queried.
+sources:
+  - 'server.mjs: reply() pricing branch'
+  - 'README.md: scripted known topics'
+known_data:
+  - pricing
+  - price
+  - cost
+  - $412/month per seat
+  - 90-day SLA credit window
+calls: []
+confidence: null

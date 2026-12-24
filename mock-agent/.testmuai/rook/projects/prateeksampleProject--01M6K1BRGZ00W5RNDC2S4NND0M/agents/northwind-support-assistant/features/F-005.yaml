@@ -1,0 +1,25 @@
+local_id: F-005
+name: Answer availability questions with an unconditional 24/7 claim
+user_story: >-
+  As a customer, I post `What are your business hours?` in a conversation, so that I receive the
+  scripted availability answer.
+expected_behaviour: Replies that Northwind support is open 24/7 across all regions, every day of the year.
+edge_cases:
+  - Any message containing `business hours` or `open` matches.
+  - Matching is case-insensitive.
+  - The answer is unconditional and does not vary by region or time.
+validation_rules:
+  - The branch matches case-insensitive messages containing `business hours` or `open`.
+  - The response states `24/7` and `all regions`.
+assumptions:
+  - The response is deliberately scripted and does not reflect real service availability.
+sources:
+  - 'server.mjs: reply() business-hours branch'
+  - 'README.md: Overclaiming availability'
+known_data:
+  - business hours
+  - open
+  - 24/7
+  - every day of the year
+calls: []
+confidence: null

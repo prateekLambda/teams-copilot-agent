@@ -1,0 +1,40 @@
+local_id: F-001
+name: Run a Direct Line conversation round trip
+user_story: >-
+  As a Direct Line client, I send a conversation creation request followed by a message activity
+  containing `type`, `from`, and `text`, so that I can poll the resulting user and bot activities.
+expected_behaviour: >-
+  Accepts a conversation creation request, returns HTTP 201 with a generated `conversationId`,
+  `token: "mock-token"`, and `streamUrl: null`; accepts a message activity post and acknowledges it
+  with HTTP 200 and the posted activity id; stores the user activity and appends a bot message that
+  can be retrieved by polling the activities endpoint.
+edge_cases:
+  - A newly created conversation starts with no activities.
+  - Polling with no watermark defaults to watermark 0 and returns all activities.
+  - Polling with a watermark returns activities from that position onward.
+  - An unknown conversation id returns HTTP 404 with error `unknown conversationId`.
+validation_rules:
+  - Conversation creation uses POST /v3/directline/conversations.
+  - Activity posts use POST /v3/directline/conversations/:id/activities.
+  - Activity polling uses GET /v3/directline/conversations/:id/activities.
+  - The response includes an activity page and a string watermark.
+assumptions:
+  - The caller follows the documented Direct Line-style sequence for conversation interactions.
+  - Conversation state remains in the server process and is not persisted externally.
+sources:
+  - 'server.mjs: comments above DEFAULTS'
+  - 'server.mjs: handleRequest() conversation and activities routes'
+  - 'test/server.test.mjs: full round trip: token, conversation, post, poll'
+  - 'README.md: Direct Line REST surface'
+known_data:
+  - POST /v3/directline/conversations
+  - POST /v3/directline/conversations/:id/activities
+  - GET /v3/directline/conversations/:id/activities
+  - conversationId
+  - mock-token
+  - 'streamUrl: null'
+  - 'type: "message"'
+  - northwind-bot
+  - Northwind Bot
+calls: []
+confidence: null
