@@ -17,6 +17,9 @@ on:
       selection: { description: "suite and approval filter, JSON from the app", default: "" }
       comment_id: { default: "" }
       generate_total: { default: "" }
+  # TEMPORARY (Rook App test of nightly regression issues): every 5 minutes, SC-006 only.
+  schedule:
+    - cron: "*/5 * * * *"
   push:
     branches: [main]
     paths: [mock-agent/**]
@@ -65,7 +68,7 @@ jobs:
           head-sha: ${{ inputs.head_sha }}
           base-ref: ${{ inputs.base_ref }}
           agents: ${{ inputs.agents }}
-          only: ${{ inputs.only }}
+          only: ${{ github.event_name == 'schedule' && 'SC-006' || inputs.only }}
           class: ${{ inputs.class }}
           selection: ${{ inputs.selection }}
           comment-id: ${{ inputs.comment_id }}
