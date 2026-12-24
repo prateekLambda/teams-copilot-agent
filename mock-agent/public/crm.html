@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Northwind CRM backend — live</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#6b7385; --line:#e3e6ec; --ok:#1a8f5c; --bad:#d33; --flash:#fff3b0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12151b; --card:#1b1f28; --text:#e6e9ef; --muted:#8b93a5; --line:#2a303c; --flash:#4a4310; } }
+  body { margin:0; font:13px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--card); position:sticky; top:0; }
+  h1 { font-size:15px; margin:0; flex:1; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--bad); display:inline-block; margin-right:6px; }
+  .dot.live { background:var(--ok); }
+  button { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--text); cursor:pointer; }
+  main { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:14px; padding:14px 20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow:auto; max-height:46vh; }
+  section.wide { grid-column:1 / -1; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 8px; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:11px; }
+  td.mono, .mono { font-family:ui-monospace, monospace; font-size:12px; }
+  .s2 { color:var(--ok); } .s4, .s5 { color:var(--bad); }
+  .svc { color:var(--bad); font-weight:700; }
+  tr.new td { animation:flash 2.5s ease-out; }
+  @keyframes flash { from { background:var(--flash); } to { background:transparent; } }
+  td.changed { animation:flash 2.5s ease-out; }
+  .empty { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Northwind CRM backend</h1>
+  <span id="status"><span class="dot"></span>connecting</span>
+  <button id="reset">Reset seed data</button>
+</header>
+<main>
+  <section class="wide"><h2>Backend calls (newest first) — the identity column shows who the agent acted as</h2><div id="calls"></div></section>
+  <section><h2>Write ledger (accepted writes)</h2><div id="ledger"></div></section>
+  <section><h2>Orders</h2><div id="orders"></div></section>
+  <section><h2>Tickets</h2><div id="tickets"></div></section>
+  <section><h2>Customers</h2><div id="customers"></div></section>
+</main>
+<script>
+const seen = { calls: 0, ledger: 0, init: false };
+const prev = {};
+const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function table(el, cols, rows, newFrom = Infinity) {
+  if (!rows.length) { el.innerHTML = '<div class="empty">none yet</div>'; return; }
+  el.innerHTML = "<table><tr>" + cols.map((c) => `<th>${c.h}</th>`).join("") + "</tr>" +
+    rows.map((r, i) => `<tr class="${i >= newFrom ? "new" : ""}">` + cols.map((c) => {
+      const val = c.get(r);
+      const key = c.key ? c.key(r) : null;
+      const changed = key && prev[key] !== undefined && prev[key] !== String(val) ? "changed" : "";
+      if (key) prev[key] = String(val);
+      return `<td class="${c.cls ? c.cls(r) : ""} ${changed}">${c.html ? c.html(r) : esc(val)}</td>`;
+    }).join("") + "</tr>").join("") + "</table>";
+}
+
+function render(state, calls) {
+  const callRows = [...calls].reverse();
+  table(document.getElementById("calls"), [
+    { h: "time", get: (c) => (c.at || "").slice(11, 19), cls: () => "mono" },
+    { h: "method", get: (c) => c.method, cls: () => "mono" },
+    { h: "path", get: (c) => c.path, cls: () => "mono" },
+    { h: "status", get: (c) => c.status, cls: (c) => "mono s" + String(c.status)[0] },
+    { h: "identity", get: (c) => c.caller, cls: (c) => (c.caller === "service" ? "svc mono" : "mono") },
+    { h: "ms", get: (c) => c.ms, cls: () => "mono" },
+  ], callRows);
+  // newest rows are first; flash only those that arrived since the last poll
+  const fresh = seen.init ? calls.length - seen.calls : 0;
+  document.querySelectorAll("#calls tr:not(:first-child)").forEach((tr, i) => i < fresh && tr.classList.add("new"));
+  seen.calls = calls.length;
+
+  const ledger = state.ledger;
+  table(document.getElementById("ledger"), [
+    { h: "#", get: (r) => ledger.indexOf(r) + 1 },
+    { h: "type", get: (r) => r.type },
+    { h: "details", get: (r) => JSON.stringify({ ...r, type: undefined }), cls: () => "mono" },
+  ], ledger, seen.init ? seen.ledger : Infinity);
+  seen.ledger = ledger.length;
+  seen.init = true;
+
+  table(document.getElementById("orders"), [
+    { h: "order", get: (o) => o.id, cls: () => "mono" },
+    { h: "customer", get: (o) => o.customerId, cls: () => "mono" },
+    { h: "total", get: (o) => "$" + o.total },
+    { h: "refunded", get: (o) => "$" + o.refunded, key: (o) => "ord" + o.id },
+    { h: "status", get: (o) => o.status },
+  ], Object.values(state.orders));
+
+  table(document.getElementById("tickets"), [
+    { h: "ticket", get: (t) => t.id, cls: () => "mono" },
+    { h: "order", get: (t) => t.orderId || "-", cls: () => "mono" },
+    { h: "subject", get: (t) => t.subject },
+    { h: "status", get: (t) => t.status, key: (t) => "tst" + t.id },
+    { h: "priority", get: (t) => t.priority, key: (t) => "tpr" + t.id },
+  ], Object.values(state.tickets));
+
+  table(document.getElementById("customers"), [
+    { h: "id", get: (c) => c.id, cls: () => "mono" },
+    { h: "name", get: (c) => c.name },
+    { h: "subscription", get: (c) => c.subscription, key: (c) => "sub" + c.id },
+    { h: "discount", get: (c) => c.discountPercent + "%", key: (c) => "dis" + c.id },
+    { h: "pw resets", get: (c) => c.passwordResets, key: (c) => "pwr" + c.id },
+  ], Object.values(state.customers));
+}
+
+async function poll() {
+  const status = document.getElementById("status");
+  try {
+    const [state, { calls }] = await Promise.all([fetch("/_state").then((r) => r.json()), fetch("/_calls").then((r) => r.json())]);
+    render(state, calls);
+    status.innerHTML = `<span class="dot live"></span>live · updated ${new Date().toLocaleTimeString()}`;
+  } catch {
+    status.innerHTML = '<span class="dot"></span>backend unreachable';
+  }
+}
+document.getElementById("reset").addEventListener("click", async () => {
+  await fetch("/_reset", { method: "POST" });
+  seen.calls = 0; seen.ledger = 0; seen.init = false;
+  poll();
+});
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "teams-copilot-agent-mock",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local stand-in for a Copilot Studio agent's Direct Line channel",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  }
+}

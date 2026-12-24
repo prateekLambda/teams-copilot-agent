@@ -1,0 +1,10 @@
+.env
+scripts/.availability.ndjson
+scenarios.json
+report.json
+.testmuai/
+__pycache__/
+.pytest_cache/
+.deepeval/
+node_modules/
+.DS_Store
