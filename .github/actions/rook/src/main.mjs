@@ -296,7 +296,18 @@ async function main() {
     for (const root of roots) if (input('project-id')) await rookFor(root).useProject(input('project-id'));
 
     if (mode === 'generate') return generate({ ctx, roots, rookFor, gh, prNumber, publish });
-    if (recorded) for (const root of roots) await rookFor(root).sync();
+    if (recorded) {
+      for (const root of roots) {
+        // sync can refuse until each agent's hooks are approved on this runner.
+        if (flag('approve-profiles', true)) {
+          for (const a of agents.filter((x) => x.root === root)) {
+            if (a.id) await rookFor(root).useAgent(a.id); // no id: the committed selection
+            await rookFor(root).approveProfiles();
+          }
+        }
+        await rookFor(root).sync();
+      }
+    }
 
     const baselineDir = mode === 'run' ? await loadBaselines(gh, input('base-ref') || ctx.baseRef) : null;
     const evidenceRoot = path.join(tmpRoot(), 'rook-evidence');
@@ -349,6 +360,7 @@ async function main() {
     });
     try {
       if (agent.id) await rook.useAgent(agent.id);
+      if (flag('approve-profiles', true)) await rook.approveProfiles();
       let only = input('only');
       const maxScenarios = Number(input('max-scenarios')) || 0;
       if (!only && maxScenarios > 0) {
@@ -373,6 +385,7 @@ async function main() {
         return failed(title, runCheck.problem, run.doc?.run_id ?? null);
       }
       const runId = run.doc.run_id;
+      if (recorded) await rook.runsSync();
       const report = await rook.report(runId);
       const reportCheck = checkReport(report.doc, runId);
       if (!reportCheck.valid) return failed('report could not be read', `${reportCheck.problem}. A malformed report is never treated as a pass`, runId);
@@ -412,7 +425,8 @@ async function generate({ ctx, roots, rookFor, gh, prNumber, publish }) {
   for (const root of roots) {
     const rook = rookFor(root);
     await rook.explore();
-    await rook.generate({ total: Number(input('generate-total')) || undefined, klass: input('class') || undefined });
+    // Without a terminal, generate needs --total (rook 0.1.30+).
+    await rook.generate({ total: Number(input('generate-total')) || 10, klass: input('class') || undefined });
   }
   const workdir = path.resolve(input('working-directory', '.'));
   const trees = roots.map((root) => path.join(root, '.testmuai', 'rook'));

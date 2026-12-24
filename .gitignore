@@ -14,3 +14,4 @@ __pycache__/
 .deepeval/
 node_modules/
 .DS_Store
+mock-agent/.testmuai/rook/projects/*/agents/*/scenarios/.migrate-backup/

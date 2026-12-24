@@ -48,6 +48,11 @@ inputs:
   approve-tool-calls:
     description: Pass --yes. Set only after reviewing the real actions the agent under test can take.
     default: "false"
+  approve-profiles:
+    description: >-
+      Run `rook profile approve --all` for each agent before it runs (rook 0.2.0+ runs hook scripts only once
+      approved on the machine). This trusts the committed profile and scripts/; review changes to them as code.
+    default: "true"
   allow:
     description: Newline-separated --allow rules, instead of or alongside approve-tool-calls.
     default: ""
@@ -144,6 +149,7 @@ runs:
         ROOK_IN_CONCURRENCY: ${{ inputs.concurrency }}
         ROOK_IN_RECORD: ${{ inputs.record }}
         ROOK_IN_APPROVE_TOOL_CALLS: ${{ inputs.approve-tool-calls }}
+        ROOK_IN_APPROVE_PROFILES: ${{ inputs.approve-profiles }}
         ROOK_IN_ALLOW: ${{ inputs.allow }}
         ROOK_IN_FAIL_ON_UNVERIFIABLE: ${{ inputs.fail-on-unverifiable }}
         ROOK_IN_FAIL_JOB: ${{ inputs.fail-job }}

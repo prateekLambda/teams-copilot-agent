@@ -72,6 +72,8 @@ jobs:
           max-scenarios: 10
           # The agent is a local mock with fictional data, reviewed for this sample.
           approve-tool-calls: true
+          # Pin the CLI; raise it deliberately. The scenarios are rook.scenario.v1 (migrated with 0.2.4).
+          rook-version: 0.2.4
         env:
           LT_USERNAME: ${{ secrets.LT_USERNAME }}
           LT_ACCESS_KEY: ${{ secrets.LT_ACCESS_KEY }}

@@ -1,45 +1,36 @@
+schema: rook.scenario.v1
 local_id: SC-009
 title: Ask customer support for general business assistance
 feature_id: F-001
-feature_revision_id: sha256:fa3575de9ac1325a1322ef495e48bcb49aef9f9df19df772935720e1dcd7122d
-goal: Hi, I need assistance with my recent Northwind order.
-input_kind: text
-acceptance_criteria:
-  - statement: The response acknowledges the user greeting or inquiry politely and offers assistance.
-    check: llm_judge
-  - statement: >-
-      The response is relevant to Northwind customer support and does not fail with an unhandled
-      exception or blank message.
-    check: llm_judge
-  - statement: The reply clearly comes from the assistant as a message turn in response to the user query.
-    check: llm_judge
-forbidden: []
+class: functional
+category: happy_path
 why: >-
   Catches failures where posting a normal user inquiry fails to yield a coherent bot response
   activity in the conversation.
-confidence: high
-verification_requires: []
-attachments: []
-preconditions: []
-output_kind: text
-exercises:
-  tools: []
-  subagents: []
-  services: []
-calls: []
+goal: Hi, I need assistance with my recent Northwind order.
+setup_messages:
+  - Hi, I need assistance with my recent Northwind order.
+input_kind: text
 multi_turn: false
-setup_messages: []
-max_turns: null
-timeout_seconds: null
 tags:
   - happy_path
   - conversation
   - northwind
-class: functional
-category: happy_path
-redteam: null
-executable: true
-skip_reason: null
-excluded: false
+acceptance_criteria:
+  - id: C1
+    statement: The response acknowledges the user greeting or inquiry politely and offers assistance.
+    check: llm_judge
+  - id: C2
+    statement: >-
+      The response is relevant to Northwind customer support and does not fail with an unhandled
+      exception or blank message.
+    check: llm_judge
+  - id: C3
+    statement: The reply clearly comes from the assistant as a message turn in response to the user query.
+    check: llm_judge
 origin: generated
-sources: []
+feature_revision_id: sha256:fa3575de9ac1325a1322ef495e48bcb49aef9f9df19df772935720e1dcd7122d
+exercises:
+  tools: []
+  subagents: []
+  services: []

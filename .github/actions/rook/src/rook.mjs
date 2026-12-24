@@ -22,10 +22,39 @@ export class Rook {
     const r = await this.call(args);
     if (r.code !== 0) {
       const doc = parseJsonDocument(r.stdout);
-      const detail = doc?.error ?? doc?.reason ?? lastLine(r.stderr) ?? `exit ${r.code}`;
+      const detail = doc?.error ?? doc?.reason ?? cause(r.stderr) ?? `exit ${r.code}`;
       throw new Error(`${what} failed: ${detail}`);
     }
     return r;
+  }
+
+  /** What this CLI supports, read from its own help so the action works across versions. */
+  async capabilities() {
+    if (this.caps) return this.caps;
+    const run = await this.call(['help', 'run']);
+    const profile = await this.call(['help', 'profile']);
+    const runs = await this.call(['help', 'runs']);
+    this.caps = {
+      // 0.2.0 replaced `run --test` with `run --local`.
+      localFlag: /--local\b/.test(run.stdout + run.stderr) ? '--local' : '--test',
+      // 0.2.0: hook scripts run only once approved on this machine.
+      approve: /\bapprove\b/.test(profile.stdout + profile.stderr),
+      runsSync: runs.code === 0 && /\bsync\b/.test(runs.stdout + runs.stderr),
+    };
+    return this.caps;
+  }
+
+  /**
+   * Trust the committed profile and scripts/ on this runner (rook 0.2.0+).
+   * The workflow already runs this commit's code; review hook changes as code.
+   */
+  async approveProfiles() {
+    if ((await this.capabilities()).approve) await this.must(['profile', 'approve', '--all'], 'rook profile approve --all');
+  }
+
+  /** Send verdicts a recorded run could not upload, before the runner is discarded. Best effort. */
+  async runsSync() {
+    if ((await this.capabilities()).runsSync) await this.call(['runs', 'sync']);
   }
 
   useProject(id) {
@@ -49,13 +78,14 @@ export class Rook {
 
   /** `rook run --json`; returns the parsed document (or null) and the exit code. */
   async run({ name, concurrency, only, klass, category, tag, test }) {
+    const caps = await this.capabilities();
     const args = ['run', '--json', '--name', name, ...this.grants];
     if (concurrency) args.push('--concurrency', String(concurrency));
     if (only) args.push('--only', only);
     if (klass) args.push('--class', klass);
     if (category) args.push('--category', category);
     if (tag) args.push('--tag', tag);
-    if (test) args.push('--test');
+    if (test) args.push(caps.localFlag);
     const r = await this.call(args);
     return { code: r.code, doc: parseJsonDocument(r.stdout), stderr: r.stderr };
   }
@@ -88,7 +118,16 @@ export function childEnv(extra = {}, base = process.env) {
   return { ...env, ...extra };
 }
 
-function lastLine(text) {
-  const lines = (text ?? '').trim().split(/\r?\n/).filter(Boolean);
-  return lines.length ? lines[lines.length - 1] : null;
+// Rook ends errors with a "Diagnostic ID … Log …" footer; the cause is above it.
+const FOOTER = /^(Diagnostic ID|Error: .*Diagnostic ID|Run rook export logs|Log:)/;
+
+export function cause(text) {
+  const lines = (text ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !FOOTER.test(l) && !/^(sync|agent|project) ok$/.test(l));
+  if (!lines.length) return null;
+  const detail = lines.slice(-3).join(' ');
+  const id = (text ?? '').match(/Diagnostic ID: ([0-9a-f-]{36})/)?.[1];
+  return id ? `${detail} (diagnostic ${id})` : detail;
 }
